@@ -21,9 +21,14 @@ local function mapID()
 	return select(8, GetInstanceInfo())
 end
 
+local PROMPT_RETRY = 2
+local PROMPT_TRIES = 30
+
 function Raid:Init()
 	self.wasInRaidInstance = false
 	self.needAsk = true
+	self.promptWanted = false
+	OL.db.declinedMap = nil
 end
 
 -- Ask once a raid group and its leader are known; a party never asks. needAsk
@@ -152,11 +157,29 @@ function Raid:Broadcast(target)
 end
 
 function Raid:Enable()
-	OL.db.declinedMap = nil
+	local raid = OL.db.activeRaid
+	if raid and raid.on and raid.isRunner and raid.mapID == mapID() then
+		-- Already running here: keep the mule, and send nothing.
+		self:ApplyLootRole()
+		OL:Print("OpenLoot stays on for this raid.")
+		return
+	end
 	OL.db.activeRaid = { on = true, mapID = mapID(), isRunner = true }
 	self:ApplyLootRole()
 	self:Broadcast()
 	OL:Print("OpenLoot is on. You will automatically need on loot.")
+end
+
+-- The leader answered No while OpenLoot was on: turn it off for everyone.
+function Raid:TurnOff()
+	self:Off()
+	self:BroadcastOff()
+	OL:Print("OpenLoot is off for this raid.")
+end
+
+-- T with "0": OpenLoot is not running. target as in Broadcast.
+function Raid:BroadcastOff(target)
+	OL.Comms:Send("T" .. OL.Comms.SEP .. "0", target)
 end
 
 function Raid:Off()
@@ -193,6 +216,7 @@ end
 
 function Raid:OnRoster()
 	self:MaybeAsk()
+	self:ConsiderPrompt()
 	if not self:IsRunner() then
 		return
 	end
@@ -215,49 +239,87 @@ function Raid:OnRoster()
 	OL:Print(OL:ShortName(mule) .. " left the raid. You will take the loot.")
 end
 
+-- The raid leader is asked on every login, reload and zone-in to a raid
+-- instance. Group and guild rank are often not known yet right after a
+-- loading screen, so the ask waits for them: it retries for a minute, and a
+-- roster or guild update tries again sooner.
+function Raid:WantPrompt()
+	self.promptWanted = true
+	self.promptTries = 0
+	self:ConsiderPrompt()
+end
+
 function Raid:ConsiderPrompt()
-	if not OL:IsLive() or not self:CanLead() then
+	if not self.promptWanted or self.promptOpen then
 		return
 	end
-	if self:IsOn() then
+	if not OL:IsLive() then
+		self.promptWanted = false
 		return
 	end
-	if OL.db.declinedMap and OL.db.declinedMap == mapID() then
+	if not self:CanLead() then
+		self:RetryPrompt()
 		return
 	end
-	if self.promptOpen then
+	self.promptWanted = false
+	self:ShowPrompt()
+end
+
+function Raid:RetryPrompt()
+	if self.promptTimer or (self.promptTries or 0) >= PROMPT_TRIES then
 		return
 	end
+	self.promptTries = (self.promptTries or 0) + 1
+	self.promptTimer = true
+	C_Timer.After(PROMPT_RETRY, function()
+		self.promptTimer = nil
+		self:ConsiderPrompt()
+	end)
+end
+
+function Raid:ShowPrompt()
 	self.promptOpen = true
-	OL.UI:Prompt("OpenLoot", "Do you want to run OpenLoot for this raid?", {
+	local running = self:IsRunner()
+	local body = running and "OpenLoot is on for this raid. Keep running it?"
+		or "Do you want to run OpenLoot for this raid?"
+	OL.UI:Prompt("OpenLoot", body, {
 		{ text = "Yes", onClick = function()
 			self.promptOpen = false
-			self:Enable()
+			if OL:IsLive() and self:CanLead() then
+				self:Enable()
+			end
 		end },
 		{ text = "No", onClick = function()
 			self.promptOpen = false
-			OL.db.declinedMap = mapID()
+			if self:IsRunner() then
+				self:TurnOff()
+			end
 		end },
+		-- Closed with X: change nothing; the next reload or zone-in asks again.
+		onClose = function()
+			self.promptOpen = false
+		end,
 	})
 end
 
--- Zoning never turns OpenLoot off; leaving the group does. Leaving the
--- instance alive only lets the leader be asked again next time they enter.
+-- Zoning never turns OpenLoot off; leaving the group does.
 function Raid:OnZone()
-	local inside = OL:IsLive()
-	if self.wasInRaidInstance and not inside and not UnitIsDeadOrGhost("player") then
-		self.promptOpen = false
-		OL.db.declinedMap = nil
-	end
-	self.wasInRaidInstance = inside
+	self.promptWanted = false
+	self.wasInRaidInstance = OL:IsLive()
 end
 
-function Raid:OnEnter()
+-- arrived: a login, reload or loading screen into the raid, or the first
+-- zone change that puts us inside. Those ask the leader again.
+function Raid:OnEnter(arrived)
 	self.wasInRaidInstance = true
 	self:RestoreIfSaved(mapID())
 	OL.Session:CatchUp()
 	self:MaybeAsk()
-	self:ConsiderPrompt()
+	if arrived then
+		self:WantPrompt()
+	else
+		self:ConsiderPrompt()
+	end
 end
 
 -- Saved state from a different raid is stale: drop it and ask again.
@@ -407,6 +469,13 @@ function Raid:OnComm(sender, op, fields)
 	end
 	local wasOn = self:IsOn()
 	local wasCollecting = self.collecting and true or false
+	if fields[1] == "0" then
+		if wasOn then
+			self:Off()
+			OL:Print("The raid leader turned OpenLoot off. Pass on Loot is back as it was.")
+		end
+		return
+	end
 	local mule = fields[2]
 	if mule == "" then
 		mule = nil

@@ -606,7 +606,25 @@ local function showPrompt(title, body, buttons)
 		prompt.body:SetJustifyH("LEFT")
 		prompt.body:SetWordWrap(true)
 		prompt.buttons = {}
+		-- Closing with X (or any hide without a button) counts as dismissing:
+		-- tell the asker, then show the next queued prompt. A hide caused by
+		-- the whole UI hiding leaves IsShown true, so it is not a dismissal.
+		prompt:HookScript("OnHide", function(self)
+			if self:IsShown() then
+				return
+			end
+			local open = self.current
+			self.current = nil
+			if open and open.onClose then
+				open.onClose()
+			end
+			local nextPrompt = table.remove(promptQueue, 1)
+			if nextPrompt then
+				showPrompt(nextPrompt[1], nextPrompt[2], nextPrompt[3])
+			end
+		end)
 	end
+	prompt.current = buttons
 	prompt.titleText:SetText(title)
 	prompt.body:SetText(body)
 	for _, button in ipairs(prompt.buttons) do
@@ -621,14 +639,11 @@ local function showPrompt(title, body, buttons)
 		end
 		button:SetText(entry.text)
 		button:SetScript("OnClick", function()
-			prompt:Hide()
+			prompt.current = nil
 			if entry.onClick then
 				entry.onClick()
 			end
-			local nextPrompt = table.remove(promptQueue, 1)
-			if nextPrompt then
-				showPrompt(nextPrompt[1], nextPrompt[2], nextPrompt[3])
-			end
+			prompt:Hide()
 		end)
 		button:ClearAllPoints()
 		if not previous then

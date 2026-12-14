@@ -8,8 +8,9 @@ local SCAN_WAIT = 5
 
 -- Wire ops. Every op that names a session carries its id first: the full id
 -- in S, E and Q, the three-character tag in the rest.
---   q  leader asks every raider for their bags
---   R  raider -> leader (whisper): per item  packed link, ilvl
+--   x  leader asks every raider for the raid loot in their bags
+--   X  raider -> leader (whisper): per item  packed link, ilvl
+--   q  an older leader's x; answered with R, the older X
 --   S  leader: the session. id, map id, instance name, then per item
 --      packed link, ilvl, holder, ref
 --   V  raider vote: id, index, response, slot ilvl, note, gear 1, gear 2
@@ -317,7 +318,7 @@ function Session:Gather()
 		self:FinishGather()
 		return
 	end
-	send("q")
+	send("x")
 	C_Timer.After(SCAN_WAIT, function()
 		if self.pending == pending then
 			self:FinishGather()
@@ -332,18 +333,31 @@ function Session:FinishGather()
 	end
 	pending.finished = true
 	self.pending = nil
+	local silent = {}
+	for name in pairs(pending.expect) do
+		if not pending.done[name] then
+			silent[#silent + 1] = name
+		end
+	end
+	if #silent > 0 then
+		table.sort(silent)
+		OL:Print("No bag list from " .. table.concat(silent, ", ") .. " (addon missing or out of date). Loot they hold is not in this session.")
+	end
 	if #pending.items == 0 then
-		OL:Print("No unbound or tradeable blue-or-better items in the raid.")
+		OL:Print("No raid loot to hand out: nobody holds a blue-or-better item looted in this raid that can still be traded.")
 		return
 	end
 	self:Start(pending.items)
 end
 
-function Session:OnScanRequest(sender)
+-- Only raid loot is listed (see Items:ScanBags). An older leader asks with q
+-- and reads R; this version asks with x and reads only X, so a raider on an
+-- older version, which would send every unbound item in their bags, is ignored.
+function Session:OnScanRequest(sender, reply)
 	if OL.RaidMode:IsRunner() or not OL.RaidMode:IsLeader(sender) then
 		return
 	end
-	local parts = { "R" }
+	local parts = { reply or "X" }
 	for _, found in ipairs(scanOwnBags()) do
 		parts[#parts + 1] = pack(found.link)
 		parts[#parts + 1] = field(found.ilvl)
@@ -620,6 +634,8 @@ end
 function Session:Answer(sender, f)
 	if OL.RaidMode:IsRunner() then
 		OL.RaidMode:Broadcast(sender)
+	else
+		OL.RaidMode:BroadcastOff(sender)
 	end
 	if not self:IsActive() then
 		self:Restore()
@@ -761,10 +777,14 @@ end
 local handlers = {}
 
 function handlers.q(self, sender)
-	self:OnScanRequest(sender)
+	self:OnScanRequest(sender, "R")
 end
 
-function handlers.R(self, sender, fields)
+function handlers.x(self, sender)
+	self:OnScanRequest(sender, "X")
+end
+
+function handlers.X(self, sender, fields)
 	self:OnScan(sender, fields)
 end
 
@@ -886,4 +906,4 @@ function Session:OnComm(sender, op, fields)
 	handlers[op](self, sender, fields)
 end
 
-OL.Comms:Route(Session, "q", "R", "Q", "Y", "S", "V", "K", "B", "L", "A", "C", "M", "E")
+OL.Comms:Route(Session, "q", "x", "X", "Q", "Y", "S", "V", "K", "B", "L", "A", "C", "M", "E")

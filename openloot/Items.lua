@@ -239,25 +239,138 @@ function Items:ItemLevel(link, location)
 	return nil
 end
 
--- Every rare-or-better item in the bags that can still change hands, with
--- where it sits so the holder can find it again to trade.
+-- The loot ledger: what this character looted inside a raid instance while
+-- in a raid group, by item id, map and time. Only these items go into a
+-- loot session, so BoEs bought, crafted or carried in from elsewhere never do.
+-- It is kept across reloads and forgotten after LOOT_KEEP seconds.
+local LOOT_KEEP = 12 * 60 * 60
+local LOOT_MAX = 300
+
+-- The fixed start of each "you received" loot line, e.g. "You receive loot: ".
+-- Other players' loot lines start with their name, so they never match.
+local selfPrefixes = {}
+for _, key in ipairs({ "LOOT_ITEM_SELF", "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF", "LOOT_ITEM_PUSHED_SELF_MULTIPLE" }) do
+	local format = _G[key]
+	local prefix = type(format) == "string" and format:match("^([^%%]+)%%") or nil
+	if prefix and #prefix >= 3 then
+		selfPrefixes[prefix] = true
+	end
+end
+if next(selfPrefixes) == nil then
+	selfPrefixes["You receive loot: "] = true
+	selfPrefixes["You receive item: "] = true
+end
+
+local function plain(text)
+	if type(text) ~= "string" then
+		return nil
+	end
+	if issecretvalue then
+		local ok, secret = pcall(issecretvalue, text)
+		if not ok or secret then
+			return nil
+		end
+	end
+	return text
+end
+
+local function currentMap()
+	return select(8, GetInstanceInfo())
+end
+
+function Items:RecordLoot(text)
+	text = plain(text)
+	if not text or not IsInRaid() or not OL:IsLive() then
+		return
+	end
+	local mine = false
+	for prefix in pairs(selfPrefixes) do
+		if text:sub(1, #prefix) == prefix then
+			mine = true
+			break
+		end
+	end
+	if not mine then
+		return
+	end
+	local itemID = tonumber(text:match("|Hitem:(%d+)"))
+	if not itemID then
+		return
+	end
+	local count = tonumber(text:match("|h|r%s*x(%d+)")) or 1
+	local looted = OL.db.looted
+	looted[#looted + 1] = { id = itemID, n = count, map = currentMap(), t = time() }
+	while #looted > LOOT_MAX do
+		table.remove(looted, 1)
+	end
+end
+
+function Items:PruneLoot()
+	local looted = OL.db.looted
+	if type(looted) ~= "table" then
+		OL.db.looted = {}
+		return
+	end
+	local cutoff = time() - LOOT_KEEP
+	for index = #looted, 1, -1 do
+		local entry = looted[index]
+		if type(entry) ~= "table" or not entry.id or (entry.t or 0) < cutoff then
+			table.remove(looted, index)
+		end
+	end
+end
+
+-- How many of each item id this character looted in the current raid.
+function Items:LootedHere()
+	self:PruneLoot()
+	local map = currentMap()
+	local counts = {}
+	for _, entry in ipairs(OL.db.looted) do
+		if entry.map == map then
+			counts[entry.id] = (counts[entry.id] or 0) + (entry.n or 1)
+		end
+	end
+	return counts
+end
+
+-- Items already awarded and waiting to be traded are not offered again.
+local function owedGuids()
+	local owed = {}
+	for _, entry in ipairs(OL.db.trades or {}) do
+		if type(entry.guid) == "string" and entry.guid ~= "" then
+			owed[entry.guid] = true
+		end
+	end
+	return owed
+end
+
+-- Every rare-or-better item in the bags that can still change hands and was
+-- looted in this raid, with where it sits so the holder can find it again
+-- to trade.
 function Items:ScanBags()
 	local found = {}
+	local allowed = self:LootedHere()
+	local owed = owedGuids()
 	for bag = 0, NUM_BAG_SLOTS do
 		for slot = 1, C_Container.GetContainerNumSlots(bag) do
 			local location = ItemLocation:CreateFromBagAndSlot(bag, slot)
 			if C_Item.DoesItemExist(location) then
 				local link = C_Container.GetContainerItemLink(bag, slot)
 				local quality = C_Item.GetItemQuality(location)
+				local itemID = link and C_Item.GetItemInfoInstant(link)
+				local ok, guid = pcall(C_Item.GetItemGUID, location)
+				guid = ok and type(guid) == "string" and guid ~= "" and guid or nil
 				if link and quality and quality >= MIN_QUALITY
+					and itemID and (allowed[itemID] or 0) > 0
+					and not (guid and owed[guid])
 					and (not C_Item.IsBound(location) or self:IsTradeable(bag, slot)) then
-					local ok, guid = pcall(C_Item.GetItemGUID, location)
+					allowed[itemID] = allowed[itemID] - 1
 					found[#found + 1] = {
 						link = link,
 						ilvl = self:ItemLevel(link, location) or 0,
 						bag = bag,
 						slot = slot,
-						guid = ok and type(guid) == "string" and guid ~= "" and guid or nil,
+						guid = guid,
 					}
 				end
 			end

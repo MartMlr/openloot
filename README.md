@@ -4,14 +4,14 @@ Raid loot council addon for WoW Forever. Minimal memory and event footprint, any
 
 Copy the `openloot` folder into `Interface/AddOns`. The folder name stays `openloot`. `/ol` is `/openloot`.
 
-- `/ol run` start a loot session, raid leader only. Asks every raider for rare-or-better unbound items, and soulbound items that can still be traded.
+- `/ol run` start a loot session, raid leader only. Asks every raider for the rare-or-better items they looted in this raid that can still change hands. Items bought, crafted or carried in from elsewhere are never listed, nor items already awarded and waiting to be traded. Raiders on an older version are named and left out.
 - `/ol mule {name}` that character takes the loot. `/ol mule` clears it and the leader takes it again.
 - `/ol trade` items still in your bags that were awarded to someone else.
 - `/ol v` who is current, outdated, or missing the addon.
 - `/ol h` award history, latest session first, export if needed.
 - `/ol resize` show or hide the window resize handles.
 
-Entering a raid, or reloading there, asks once if you are the raid leader and can see officer chat. Yes makes you the runner. The collector is the pack mule, or the raid leader when no mule is set.
+Every login, reload and zone-in to a raid asks the raid leader, if they can see officer chat, whether to run OpenLoot. Yes makes you the runner (or keeps it on, mule and all). No turns it off for the whole raid. Closing the prompt changes nothing. The collector is the pack mule, or the raid leader when no mule is set.
 
 | Loot method | No mule | Mule set |
 | --- | --- | --- |
@@ -33,7 +33,8 @@ The collector is the pack mule, or the raid leader when no mule is set. Outside 
 | Event | Listening | Does |
 | --- | --- | --- |
 | `ADDON_LOADED` | Load, then off | Starts the addon |
-| `PLAYER_ENTERING_WORLD` | Login or reload, then off | Wakes inside a raid, stays idle everywhere else |
+| `PLAYER_ENTERING_WORLD` | Always | Every loading screen. Wakes inside a raid and asks the leader, stays idle everywhere else |
+| `CHAT_MSG_LOOT` | In a raid instance | Notes what you loot, so `/ol run` only lists raid loot |
 | `ZONE_CHANGED_NEW_AREA` | Always | Wakes or sleeps when you change zone |
 | `GROUP_ROSTER_UPDATE` | Always | Runner only. If the pack mule leaves, the leader takes the loot again |
 | `GROUP_LEFT` | Always | Clears the session and restores Pass on Loot. A party does the same, and does nothing if OpenLoot was never on |

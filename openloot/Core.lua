@@ -24,6 +24,7 @@ local defaults = {
 	activeRaid = nil,
 	declinedMap = nil,
 	passTouch = nil,
+	looted = {},
 	frames = {},
 }
 
@@ -216,11 +217,12 @@ function OL:Listen(eventName, enabled)
 	end
 end
 
-function OL:Wake()
+function OL:Wake(arrived)
 	self.awake = true
 	self.RaidMode:SyncListen()
+	self:Listen("CHAT_MSG_LOOT", true)
 	self.Council:EnsureSelf()
-	self.RaidMode:OnEnter()
+	self.RaidMode:OnEnter(arrived)
 	if self.Trade then
 		self.Trade:ShowIfPending()
 	end
@@ -236,11 +238,14 @@ function OL:Sleep()
 	self:Listen("CONFIRM_LOOT_ROLL", false)
 	self:Listen("LOOT_READY", false)
 	self:Listen("CONFIRM_LOOT_DISTRIBUTION", false)
+	self:Listen("CHAT_MSG_LOOT", false)
 end
 
-function OL:SyncPresence()
+-- loading: a login, reload or loading screen. Inside a raid that, or the
+-- first zone change that puts us inside, asks the leader about OpenLoot.
+function OL:SyncPresence(loading)
 	if self:IsLive() then
-		self:Wake()
+		self:Wake(loading or not self.RaidMode.wasInRaidInstance)
 	else
 		self:Sleep()
 		self.Session:CatchUp()
@@ -281,6 +286,7 @@ function handlers.ADDON_LOADED(name)
 		return
 	end
 	OL:InitDB()
+	OL.Items:PruneLoot()
 	OL.Comms:Init()
 	OL.Council:Init()
 	OL.RaidMode:Init()
@@ -292,12 +298,9 @@ function handlers.ADDON_LOADED(name)
 	OL:Listen("ADDON_LOADED", false)
 end
 
-function handlers.PLAYER_ENTERING_WORLD(isLogin, isReload)
-	if not (isLogin or isReload) then
-		return
-	end
-	OL:SyncPresence()
-	OL:Listen("PLAYER_ENTERING_WORLD", false)
+-- Every loading screen: login, reload, and zoning into or out of an instance.
+function handlers.PLAYER_ENTERING_WORLD()
+	OL:SyncPresence(true)
 end
 
 function handlers.ZONE_CHANGED_NEW_AREA()
@@ -323,6 +326,10 @@ end
 function handlers.GROUP_ROSTER_UPDATE()
 	OL:RosterChanged()
 	OL.RaidMode:OnRoster()
+end
+
+function handlers.CHAT_MSG_LOOT(text)
+	OL.Items:RecordLoot(text)
 end
 
 function handlers.LOOT_READY()
