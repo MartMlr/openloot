@@ -15,7 +15,14 @@ local Raid = OL.RaidMode
 -- the state once when OpenLoot is turned on or the mule changes. Everyone
 -- else with the addon asks the leader once after logging in, reloading or
 -- joining the group, inside the instance or not, and the answer sets their
--- Pass on Loot. The state lasts until they leave the group.
+-- Pass on Loot.
+--
+-- Pass on Loot is only ever forced for the raid whose leader turned OpenLoot
+-- on. The saved state names that leader and is dropped (Pass on Loot put back)
+-- when: the group is left; we are not in a raid group a few seconds after
+-- logging in (the group broke up while we were offline); the raid has a
+-- different leader; the leader does not confirm it within CONFIRM_WAIT of
+-- being asked; or, for the runner, we are no longer the raid leader.
 
 local function mapID()
 	return select(8, GetInstanceInfo())
@@ -23,6 +30,8 @@ end
 
 local PROMPT_RETRY = 2
 local PROMPT_TRIES = 30
+local CONFIRM_WAIT = 30
+local LOGIN_SETTLE = 10
 
 function Raid:Init()
 	self.wasInRaidInstance = false
@@ -39,7 +48,74 @@ function Raid:MaybeAsk()
 		return
 	end
 	self.needAsk = false
+	-- Start waiting before asking: the answer can arrive inside the send.
+	self:AwaitLeader()
 	OL.Session:AskLeader()
+end
+
+-- Saved raider state is only kept if the leader confirms it. A leader who is
+-- not running OpenLoot (or has an older addon that stays silent) never does.
+function Raid:AwaitLeader()
+	local raid = OL.db.activeRaid
+	if not raid or not raid.on or raid.isRunner then
+		return
+	end
+	local token = {}
+	self.awaiting = token
+	C_Timer.After(CONFIRM_WAIT, function()
+		if self.awaiting ~= token then
+			return
+		end
+		self.awaiting = nil
+		local now = OL.db.activeRaid
+		if now and now.on and not now.isRunner then
+			self:Drop("the raid leader is not running it.")
+		end
+	end)
+end
+
+-- Is the saved state still about the raid we are in? strict also drops it
+-- when we are not in a raid group at all; that is only trusted once group
+-- info has had time to load after a login or loading screen.
+function Raid:Validate(strict)
+	local raid = OL.db.activeRaid
+	if not raid or not raid.on then
+		return
+	end
+	if not IsInRaid() then
+		if strict then
+			self:Drop("you are not in a raid group.")
+		end
+		return
+	end
+	if raid.isRunner then
+		if not UnitIsGroupLeader("player") then
+			self:Drop("you are no longer the raid leader.")
+		end
+		return
+	end
+	local leader = OL:Roster().leader
+	if leader and raid.leader and OL:ShortName(leader) ~= raid.leader then
+		self:Drop("this raid has a different leader.")
+	end
+end
+
+function Raid:ValidateSoon()
+	local token = {}
+	self.settling = token
+	C_Timer.After(LOGIN_SETTLE, function()
+		if self.settling == token then
+			self.settling = nil
+			self:Validate(true)
+		end
+	end)
+end
+
+function Raid:Drop(why)
+	self.awaiting = nil
+	self:Off()
+	self.needAsk = true
+	OL:Print("OpenLoot is off: " .. why .. " Pass on Loot is back as it was.")
 end
 
 function Raid:GetPass()
@@ -160,8 +236,10 @@ end
 function Raid:Enable()
 	local raid = OL.db.activeRaid
 	if raid and raid.on and raid.isRunner and raid.mapID == mapID() then
-		-- Already running here: keep the mule, and send nothing.
+		-- Already running here: keep the mule, and tell the raid again so
+		-- anyone who dropped it while we were away picks it back up.
 		self:ApplyLootRole()
+		self:Broadcast()
 		OL:Print("OpenLoot stays on for this raid.")
 		return
 	end
@@ -228,6 +306,13 @@ function Raid:SetMule(text)
 end
 
 function Raid:OnRoster()
+	self:Validate(false)
+	-- Just given the lead inside a raid: ask whether to run OpenLoot.
+	local leading = IsInRaid() and UnitIsGroupLeader("player") and true or false
+	if leading and not self.wasLeading and OL:IsLive() then
+		self:WantPrompt()
+	end
+	self.wasLeading = leading
 	self:MaybeAsk()
 	self:ConsiderPrompt()
 	if not self:IsRunner() then
@@ -337,6 +422,7 @@ end
 
 -- Saved state from a different raid is stale: drop it and ask again.
 function Raid:RestoreIfSaved(map)
+	self:Validate(false)
 	local raid = OL.db.activeRaid
 	if not raid or not raid.on then
 		return
@@ -351,6 +437,8 @@ end
 
 function Raid:OnGroupLeft()
 	self.leaderStamp = nil
+	self.awaiting = nil
+	self.wasLeading = false
 	if OL.Demo:IsOn() then
 		OL.Demo:Stop(true)
 	end
@@ -495,6 +583,8 @@ function Raid:OnComm(sender, op, fields)
 	end
 	local wasOn = self:IsOn()
 	local wasCollecting = self.collecting and true or false
+	-- The leader answered: the wait for a confirmation is over either way.
+	self.awaiting = nil
 	if fields[1] == "0" then
 		if wasOn then
 			self:Off()
@@ -506,7 +596,7 @@ function Raid:OnComm(sender, op, fields)
 	if mule == "" then
 		mule = nil
 	end
-	OL.db.activeRaid = { on = true, mapID = tonumber(fields[3]) or mapID(), isRunner = false, mule = mule }
+	OL.db.activeRaid = { on = true, mapID = tonumber(fields[3]) or mapID(), isRunner = false, mule = mule, leader = OL:ShortName(sender) }
 	self:ApplyLootRole()
 	if self:IsCollector() then
 		if not wasCollecting then

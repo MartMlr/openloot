@@ -130,12 +130,34 @@ function Demo:Start()
 
 	local me = OL:Me()
 	local items = {}
+	local function add(itemID, ilvl, holder)
+		if not itemID or not C_Item.GetItemInfoInstant("item:" .. itemID) then
+			return
+		end
+		local item = OL.Session:Prepare({ packed = tostring(itemID), ilvl = ilvl, holder = holder or me })
+		if item.link then
+			items[#items + 1] = item
+		end
+	end
 	for index, loot in ipairs(LOOT) do
-		items[index] = OL.Session:Prepare({
-			packed = tostring(loot[1]),
-			ilvl = loot[2],
-			holder = HELD_BY[index] or me,
-		})
+		add(loot[1], loot[2], HELD_BY[index])
+	end
+	-- A client without those items: use what you are wearing instead.
+	if #items < 4 then
+		for slot = 1, 17 do
+			local itemID = GetInventoryItemID("player", slot)
+			local link = GetInventoryItemLink("player", slot)
+			add(itemID, link and C_Item.GetDetailedItemLevelInfo(link) or 0)
+		end
+	end
+	if #items == 0 then
+		self.on = false
+		self.roster = nil
+		self.council = nil
+		OL:RosterChanged()
+		self:ReleaseSaves()
+		OL:Print("The demo could not find any items to show.")
+		return
 	end
 	local id = string.format("demo-%x", time())
 	self.id = id
@@ -204,7 +226,7 @@ function Demo:Answer(active, index, name)
 	local response = roll <= 25 and "BIS" or roll <= 55 and "UPGRADE" or roll <= 75 and "OFFSPEC" or "PASS"
 	local slotIlvl, note, first, second
 	if response ~= "PASS" then
-		slotIlvl = item.ilvl - math.random(-4, 22)
+		slotIlvl = (item.ilvl or 0) > 0 and (item.ilvl - math.random(-4, 22)) or nil
 		note = math.random(4) == 1 and pick(NOTES) or nil
 		first = pick(GEAR)
 		if item.equipLoc == "INVTYPE_FINGER" or item.equipLoc == "INVTYPE_TRINKET" then

@@ -2,6 +2,23 @@ local ADDON = "openloot"
 
 OpenLoot = OpenLoot or {}
 local OL = OpenLoot
+
+-- Demo.lua replaces this. WoW only loads a file newly added to the .toc after
+-- a full game restart, so until then the rest of the addon sees "no demo".
+OL.Demo = {
+	IsOn = function()
+		return false
+	end,
+	Roster = function()
+		return nil
+	end,
+	Info = function()
+		return nil
+	end,
+	Slash = function()
+		OL:Print("The demo is not loaded yet: fully quit and restart WoW (a /reload is not enough for a new addon file).")
+	end,
+}
 local events
 local listening = {}
 
@@ -307,6 +324,7 @@ end
 -- Every loading screen: login, reload, and zoning into or out of an instance.
 function handlers.PLAYER_ENTERING_WORLD()
 	OL:SyncPresence(true)
+	OL.RaidMode:ValidateSoon()
 end
 
 function handlers.ZONE_CHANGED_NEW_AREA()

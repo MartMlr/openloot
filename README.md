@@ -19,7 +19,7 @@ Every login, reload and zone-in to a raid asks the raid leader, if they can see 
 | Group loot | Leader has Pass on Loot off and needs every roll. Everyone else passes. | Mule has Pass on Loot off and needs every roll. Everyone else passes, the leader too. |
 | Master loot | The leader loots a boss and every item goes straight into the leader's bags. | The leader loots a boss and every item goes straight to the mule. |
 
-Master loot hands items out with no prompt and no chat line. Only the raid leader can be master looter. The mule leaving the group puts the loot back on the leader. Leaving the group turns OpenLoot off and restores Pass on Loot. Zoning in and out, or dying and running back, changes nothing.
+Master loot hands items out with no prompt and no chat line. Only the raid leader can be master looter. The mule leaving the group puts the loot back on the leader. Leaving the group turns OpenLoot off and restores Pass on Loot. Pass on Loot is only forced for the raid whose leader turned OpenLoot on: it is also put back after logging in outside a raid group, when the raid has a different leader, when the leader does not confirm within 30 seconds of being asked, and for the leader on handing over the lead. Zoning in and out, or dying and running back, changes nothing.
 
 During the raid the addon sends nothing. The leader tells the raid once when OpenLoot is turned on or the mule changes. Anyone else with the addon asks the leader once, by whisper, after logging in, reloading, or joining a raid group, and the answer sets their Pass on Loot. A party never asks; a party converted to a raid asks then. A session starts with `/ol run`, which is the only time raiders are asked for their bags.
 
