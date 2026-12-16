@@ -29,17 +29,17 @@ The person who has an awarded item is the one who trades it. A reload or zone ch
 
 ## Events
 
-The collector is the pack mule, or the raid leader when no mule is set. Outside a raid, only the always-on rows are listening.
+The collector is the pack mule, or the raid leader when no mule is set. Solo, OpenLoot listens to two events. Nothing runs every frame: window dragging and resizing are watched only while the mouse button is held.
 
 | Event | Listening | Does |
 | --- | --- | --- |
 | `ADDON_LOADED` | Load, then off | Starts the addon |
-| `PLAYER_ENTERING_WORLD` | Always | Every loading screen. Wakes inside a raid and asks the leader, stays idle everywhere else |
-| `CHAT_MSG_LOOT` | In a raid instance | Notes what you loot, so `/ol run` only lists raid loot |
-| `ZONE_CHANGED_NEW_AREA` | Always | Wakes or sleeps when you change zone |
-| `GROUP_ROSTER_UPDATE` | Always | Runner only. If the pack mule leaves, the leader takes the loot again |
-| `GROUP_LEFT` | Always | Clears the session and restores Pass on Loot. A party does the same, and does nothing if OpenLoot was never on |
-| `CHAT_MSG_ADDON` | Always | OpenLoot messages only |
+| `PLAYER_ENTERING_WORLD` | Always (loading screens only) | Wakes inside a raid and asks the leader, idle everywhere else. Entering or leaving a raid always has a loading screen, so no zone events are needed |
+| `GROUP_JOINED` | Always (fires once per join) | Turns on the group events below |
+| `GROUP_ROSTER_UPDATE` | In a group | Re-read once, 0.3s after a burst. Checks the leader and the pack mule, asks a new leader about OpenLoot |
+| `GROUP_LEFT` | In a group | Clears the session and restores Pass on Loot |
+| `CHAT_MSG_ADDON` | In a raid | OpenLoot messages only. Not in parties or dungeons |
+| `CHAT_MSG_LOOT` | In a raid instance running OpenLoot | Notes what you loot, so `/ol run` only lists raid loot |
 | `START_LOOT_ROLL` | Collector, in the raid | Auto-need |
 | `CONFIRM_LOOT_ROLL` | Collector, in the raid | Hides the need confirm |
 | `LOOT_READY` | Raid leader, in the raid | On master loot, gives each item to the mule, or the leader |
@@ -47,4 +47,5 @@ The collector is the pack mule, or the raid leader when no mule is set. Outside 
 | `TRADE_SHOW` | You still owe a trade | Puts those items in the window |
 | `TRADE_ACCEPT_UPDATE` | You still owe a trade | Notes what you put in |
 | `TRADE_CLOSED` | You still owe a trade | Stops watching that trade |
+| `PLAYER_LOGOUT` | While `/ol demo` runs | Puts your real data back before it is saved |
 | `UI_INFO_MESSAGE` | Trade window is open | Drops the row when the trade completes |

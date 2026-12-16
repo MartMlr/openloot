@@ -238,10 +238,28 @@ function OL:Listen(eventName, enabled)
 	end
 end
 
+function OL:IsListening(eventName)
+	return listening[eventName] and true or false
+end
+
+-- Group events only while they can matter. Solo: just GROUP_JOINED. In a
+-- party: roster changes (a party made a raid) and leaving. In a raid: addon
+-- messages too, the busiest event a raid has. force keeps the group events on
+-- for the few seconds after a loading screen, before group info has loaded.
+function OL:SyncGroupListen(force)
+	local grouped = force or IsInGroup()
+	local raid = force or IsInRaid()
+	self:Listen("GROUP_JOINED", true)
+	-- A client without GROUP_JOINED has to watch the roster to see a join.
+	local needRoster = grouped or not self:IsListening("GROUP_JOINED")
+	self:Listen("GROUP_ROSTER_UPDATE", needRoster)
+	self:Listen("GROUP_LEFT", grouped)
+	self:Listen("CHAT_MSG_ADDON", raid)
+end
+
 function OL:Wake(arrived)
 	self.awake = true
 	self.RaidMode:SyncListen()
-	self:Listen("CHAT_MSG_LOOT", true)
 	self.Council:EnsureSelf()
 	self.RaidMode:OnEnter(arrived)
 	if self.Trade then
@@ -321,14 +339,17 @@ function handlers.ADDON_LOADED(name)
 	OL:Listen("ADDON_LOADED", false)
 end
 
--- Every loading screen: login, reload, and zoning into or out of an instance.
+-- Every loading screen: login, reload, and zoning into or out of an
+-- instance. Entering or leaving a raid always has one, so no zone events.
 function handlers.PLAYER_ENTERING_WORLD()
+	OL:SyncGroupListen(true)
 	OL:SyncPresence(true)
 	OL.RaidMode:ValidateSoon()
 end
 
-function handlers.ZONE_CHANGED_NEW_AREA()
-	OL:SyncPresence()
+function handlers.GROUP_JOINED()
+	OL:SyncGroupListen()
+	handlers.GROUP_ROSTER_UPDATE()
 end
 
 function handlers.GROUP_LEFT()
@@ -337,6 +358,7 @@ function handlers.GROUP_LEFT()
 	if not OL:IsLive() then
 		OL:Sleep()
 	end
+	OL:SyncGroupListen()
 end
 
 function handlers.START_LOOT_ROLL(rollID)
@@ -347,9 +369,22 @@ function handlers.CONFIRM_LOOT_ROLL(rollID, rollType)
 	OL.RaidMode:SkipRollConfirm(rollID, rollType)
 end
 
+-- A raid forming, or anyone joining, going offline or changing role, fires a
+-- burst of these. The roster is re-read once, a moment after the burst.
+local rosterQueued = false
+
+local function rosterSettled()
+	rosterQueued = false
+	OL:SyncGroupListen()
+	OL.RaidMode:OnRoster()
+end
+
 function handlers.GROUP_ROSTER_UPDATE()
 	OL:RosterChanged()
-	OL.RaidMode:OnRoster()
+	if not rosterQueued then
+		rosterQueued = true
+		C_Timer.After(0.3, rosterSettled)
+	end
 end
 
 function handlers.CHAT_MSG_LOOT(text)
@@ -387,12 +422,9 @@ function handlers.UI_INFO_MESSAGE(...)
 end
 
 events = CreateFrame("Frame")
-for _, eventName in ipairs({
-	"ADDON_LOADED", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA",
-	"GROUP_LEFT", "GROUP_ROSTER_UPDATE", "CHAT_MSG_ADDON",
-}) do
-	OL:Listen(eventName, true)
-end
+OL:Listen("ADDON_LOADED", true)
+OL:Listen("PLAYER_ENTERING_WORLD", true)
+OL:SyncGroupListen(true)
 events:SetScript("OnEvent", function(_, eventName, ...)
 	if OL.ready or eventName == "ADDON_LOADED" then
 		handlers[eventName](...)

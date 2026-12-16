@@ -9,6 +9,15 @@ local OL = OpenLoot
 OL.Demo = {}
 local Demo = OL.Demo
 
+-- A reload or logout mid-demo saves the real data, never the demo's.
+-- Listened to only while the demo runs.
+local logout = CreateFrame("Frame")
+logout:SetScript("OnEvent", function()
+	if Demo.on then
+		Demo:ReleaseSaves()
+	end
+end)
+
 local TICK = 0.15
 
 -- name, class, rank, officer note
@@ -133,6 +142,7 @@ function Demo:Start()
 	end
 	self:HoldSaves()
 	self.on = true
+	logout:RegisterEvent("PLAYER_LOGOUT")
 	self:BuildRoster()
 	OL:RosterChanged()
 
@@ -172,6 +182,7 @@ function Demo:Start()
 	end
 	if #items == 0 then
 		self.on = false
+		logout:UnregisterEvent("PLAYER_LOGOUT")
 		self.roster = nil
 		self.council = nil
 		OL:RosterChanged()
@@ -300,6 +311,7 @@ function Demo:Stop(quiet)
 	self:StopTicker()
 	OL.Session:Clear()
 	self.on = false
+	logout:UnregisterEvent("PLAYER_LOGOUT")
 	self.roster = nil
 	self.council = nil
 	self.id = nil
@@ -327,12 +339,3 @@ function Demo:Slash(rest)
 	end
 	self:Start()
 end
-
--- A reload or logout mid-demo saves the real data, never the demo's.
-local logout = CreateFrame("Frame")
-logout:RegisterEvent("PLAYER_LOGOUT")
-logout:SetScript("OnEvent", function()
-	if Demo.on then
-		Demo:ReleaseSaves()
-	end
-end)

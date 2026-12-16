@@ -106,6 +106,8 @@ function Raid:ValidateSoon()
 	C_Timer.After(LOGIN_SETTLE, function()
 		if self.settling == token then
 			self.settling = nil
+			-- Group info has loaded: drop the group events if we are solo.
+			OL:SyncGroupListen()
 			self:Validate(true)
 		end
 	end)
@@ -191,6 +193,8 @@ function Raid:SyncListen()
 	OL:Listen("CONFIRM_LOOT_ROLL", collect)
 	OL:Listen("LOOT_READY", runner)
 	OL:Listen("CONFIRM_LOOT_DISTRIBUTION", runner)
+	-- Loot lines (for /ol run) only in a raid that is running OpenLoot.
+	OL:Listen("CHAT_MSG_LOOT", live and self:IsOn() and true or false)
 end
 
 function Raid:ApplyLootRole()
@@ -356,6 +360,11 @@ function Raid:ConsiderPrompt()
 		return
 	end
 	if not self:CanLead() then
+		-- Only retry while group or guild info may still be loading. In a raid
+		-- without the lead, a roster update tries again if we are given it.
+		if IsInRaid() and not UnitIsGroupLeader("player") then
+			return
+		end
 		self:RetryPrompt()
 		return
 	end

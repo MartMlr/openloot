@@ -491,9 +491,12 @@ function UI:CreateWindow(title, width, height, placeKey)
 		self.dragging = true
 		self.moved = false
 		raiseWindow(frame)
+		-- Watched per frame only while the button is held, never otherwise.
+		self:SetScript("OnUpdate", self.WatchDrag)
 	end)
-	titleBar:SetScript("OnUpdate", function(self)
+	function titleBar.WatchDrag(self)
 		if not self.dragging then
+			self:SetScript("OnUpdate", nil)
 			return
 		end
 		if not IsMouseButtonDown("LeftButton") then
@@ -503,6 +506,7 @@ function UI:CreateWindow(title, width, height, placeKey)
 			end
 			self.dragging = false
 			self.moved = false
+			self:SetScript("OnUpdate", nil)
 			return
 		end
 		if self.moved then
@@ -513,7 +517,7 @@ function UI:CreateWindow(title, width, height, placeKey)
 			self.moved = true
 			frame:StartMoving()
 		end
-	end)
+	end
 	titleBar:SetScript("OnMouseUp", function(self, button)
 		if self.moved then
 			frame:StopMovingOrSizing()
@@ -521,6 +525,7 @@ function UI:CreateWindow(title, width, height, placeKey)
 		end
 		self.dragging = false
 		self.moved = false
+		self:SetScript("OnUpdate", nil)
 		if button ~= "LeftButton" then
 			return
 		end
@@ -627,6 +632,9 @@ function UI:CreateWindow(title, width, height, placeKey)
 			return
 		end
 		target.sizing = false
+		if target.grip then
+			target.grip:SetScript("OnUpdate", nil)
+		end
 		target:StopMovingOrSizing()
 		target.userSized = true
 		target.gripSized = true
@@ -644,9 +652,11 @@ function UI:CreateWindow(title, width, height, placeKey)
 		frame.sizeY = cursorY / scale
 		frame.sizeW = frame:GetWidth()
 		frame.sizeH = frame:GetHeight()
+		grip:SetScript("OnUpdate", grip.WatchSize)
 	end)
-	grip:SetScript("OnUpdate", function()
+	function grip.WatchSize()
 		if not frame.sizing then
+			grip:SetScript("OnUpdate", nil)
 			return
 		end
 		if not IsMouseButtonDown("LeftButton") then
@@ -668,7 +678,7 @@ function UI:CreateWindow(title, width, height, placeKey)
 			nextH = frame.maxH
 		end
 		frame:SetSize(UI:Snap(nextW), UI:Snap(nextH))
-	end)
+	end
 
 	local content = CreateFrame("Frame", nil, frame)
 	local edge = UI:Pixel()
@@ -708,9 +718,16 @@ end
 local prompt
 local promptQueue = {}
 
+-- Prompts open in the middle of the screen, sized to their text, with the
+-- buttons centred under it.
+local PROMPT_WIDTH = 320
+local PROMPT_PAD = 6
+local PROMPT_BUTTON_W = 90
+local PROMPT_BUTTON_H = 20
+
 local function showPrompt(title, body, buttons)
 	if not prompt then
-		prompt = UI:CreateWindow("OpenLoot", 420, 118, "OpenLoot Prompt")
+		prompt = UI:CreateWindow("OpenLoot", PROMPT_WIDTH, 96, "OpenLoot Prompt")
 		prompt:SetFrameStrata("FULLSCREEN_DIALOG")
 		prompt.titleBar:SetFrameStrata("FULLSCREEN_DIALOG")
 		prompt.closeButton:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -719,9 +736,8 @@ local function showPrompt(title, body, buttons)
 		end
 		prompt:SetFrameLevel(20)
 		prompt.body = UI:Text(prompt.content, "OVERLAY", "GameFontHighlight")
-		prompt.body:SetPoint("TOPLEFT", 0, 0)
-		prompt.body:SetPoint("TOPRIGHT", 0, 0)
-		prompt.body:SetJustifyH("LEFT")
+		prompt.body:SetPoint("TOP", prompt.content, "TOP", 0, -UI:P(PROMPT_PAD))
+		prompt.body:SetJustifyH("CENTER")
 		prompt.body:SetWordWrap(true)
 		prompt.buttons = {}
 		-- Closing with X (or any hide without a button) counts as dismissing:
@@ -744,7 +760,19 @@ local function showPrompt(title, body, buttons)
 	end
 	prompt.current = buttons
 	prompt.titleText:SetText(title)
+	local side = UI:P(4)
+	local contentWidth = UI:Snap(PROMPT_WIDTH) - 2 * side
+	prompt:SetWidth(UI:Snap(PROMPT_WIDTH))
+	prompt.body:SetWidth(contentWidth - 2 * UI:P(PROMPT_PAD))
 	prompt.body:SetText(body)
+	local textHeight = prompt.body:GetStringHeight() or UI:P(14)
+	prompt:SetHeight(UI:FitHeight(UI:Snap(UI:P(PROMPT_PAD) + textHeight + UI:P(10) + UI:P(PROMPT_BUTTON_H) + UI:P(PROMPT_PAD))))
+	prompt:ClearAllPoints()
+	prompt:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+	local gap = UI:P(6)
+	local count = #buttons
+	local rowWidth = count * UI:P(PROMPT_BUTTON_W) + math.max(0, count - 1) * gap
+	local startX = UI:Snap((contentWidth - rowWidth) / 2)
 	for _, button in ipairs(prompt.buttons) do
 		button:Hide()
 	end
@@ -752,7 +780,7 @@ local function showPrompt(title, body, buttons)
 	for index, entry in ipairs(buttons) do
 		local button = prompt.buttons[index]
 		if not button then
-			button = UI:FlatButton(prompt.content, entry.text, 90, 20)
+			button = UI:FlatButton(prompt.content, entry.text, PROMPT_BUTTON_W, PROMPT_BUTTON_H)
 			prompt.buttons[index] = button
 		end
 		button:SetText(entry.text)
@@ -765,9 +793,9 @@ local function showPrompt(title, body, buttons)
 		end)
 		button:ClearAllPoints()
 		if not previous then
-			button:SetPoint("BOTTOMLEFT", prompt.content, "BOTTOMLEFT", 0, 0)
+			button:SetPoint("BOTTOMLEFT", prompt.content, "BOTTOMLEFT", startX, UI:P(PROMPT_PAD))
 		else
-			button:SetPoint("LEFT", previous, "RIGHT", 4, 0)
+			button:SetPoint("LEFT", previous, "RIGHT", gap, 0)
 		end
 		button:Show()
 		previous = button
