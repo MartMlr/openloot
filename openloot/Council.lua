@@ -120,6 +120,11 @@ function Council:IsLocalCouncil()
 	if not IsInRaid() then
 		return false
 	end
+	-- The raid leader runs the loot, so is always on the council, whatever
+	-- their guild rank (or before the game has loaded the rank flags).
+	if UnitIsGroupLeader("player") then
+		return true
+	end
 	local info = self.byShort[OL:Me()]
 	if info then
 		return info.council and true or false

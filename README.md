@@ -1,6 +1,6 @@
 # OpenLoot
 
-Raid loot council addon for WoW Forever. Minimal memory and event footprint, anyone in the raid who can see officer chat handles council/awards.
+Raid loot council addon for WoW Forever. Minimal memory and event footprint, the raid leader and anyone in the raid who can see officer chat handle council/awards.
 
 Copy the `openloot` folder into `Interface/AddOns`. The folder name stays `openloot`. `/ol` is `/openloot`.
 
@@ -12,7 +12,7 @@ Copy the `openloot` folder into `Interface/AddOns`. The folder name stays `openl
 - `/ol h` award history, latest session first, export if needed.
 - `/ol resize` show or hide the window resize handles.
 
-Every login, reload and zone-in to a raid asks the raid leader, if they can see officer chat, whether to run OpenLoot. Yes makes you the runner (or keeps it on, mule and all). No turns it off for the whole raid. Closing the prompt changes nothing. The collector is the pack mule, or the raid leader when no mule is set.
+Every login, reload and zone-in to a raid asks the raid leader whether to run OpenLoot. `/ol run` asks too if it is not on yet, and starts the session on Yes. Yes makes you the runner (or keeps it on, mule and all). No turns it off for the whole raid. Closing the prompt changes nothing. The collector is the pack mule, or the raid leader when no mule is set.
 
 | Loot method | No mule | Mule set |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ Master loot hands items out with no prompt and no chat line. Only the raid leade
 
 During the raid the addon sends nothing. The leader tells the raid once when OpenLoot is turned on or the mule changes. Anyone else with the addon asks the leader once, by whisper, after logging in, reloading, or joining a raid group, and the answer sets their Pass on Loot. A party never asks; a party converted to a raid asks then. A session starts with `/ol run`, which is the only time raiders are asked for their bags.
 
-Responses are BIS, Upgrade, Offspec, or Pass, plus an optional note. Officer chat gets the council window. Other raiders' responses and the council's votes are kept only by officers. Award, Skip, and Disenchant apply immediately. A settled item can be reassigned: hover another raider and click Reassign, or click Reopen to put it back up. The raid is told, history keeps only the latest award, and the holder trades the new winner. The raid leader closing the council window ends the session. Other close buttons only hide that window.
+Responses are BIS, Upgrade, Offspec, or Pass, plus an optional note. The raid leader and officer chat get the council window. Other raiders' responses and the council's votes are kept only by officers. Award, Skip, and Disenchant apply immediately. A settled item can be reassigned: hover another raider and click Reassign, or click Reopen to put it back up. The raid is told, history keeps only the latest award, and the holder trades the new winner. The raid leader closing the council window ends the session. Other close buttons only hide that window.
 
 The person who has an awarded item is the one who trades it. A reload or zone change keeps the session. Leaving the group clears it. Replacing a session asks first. Window positions, sizes, and opacity are remembered.
 

@@ -382,7 +382,8 @@ function Raid:RetryPrompt()
 	end)
 end
 
-function Raid:ShowPrompt()
+-- andThen runs after Yes turns OpenLoot on (/ol run uses it to start).
+function Raid:ShowPrompt(andThen)
 	self.promptOpen = true
 	local running = self:IsRunner()
 	local body = running and "OpenLoot is on for this raid. Keep running it?"
@@ -392,6 +393,9 @@ function Raid:ShowPrompt()
 			self.promptOpen = false
 			if OL:IsLive() and self:CanLead() then
 				self:Enable()
+				if andThen then
+					andThen()
+				end
 			end
 		end },
 		{ text = "No", onClick = function()

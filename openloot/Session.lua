@@ -405,7 +405,16 @@ function Session:Run()
 		return
 	end
 	if not OL.RaidMode:IsRunner() then
-		OL:Print("Only the raid leader running OpenLoot can start a session.")
+		if OL.RaidMode:CanLead() then
+			-- The leader has not turned OpenLoot on yet: ask, then start.
+			if not OL.RaidMode.promptOpen then
+				OL.RaidMode:ShowPrompt(function()
+					self:Run()
+				end)
+			end
+			return
+		end
+		OL:Print("Only the raid leader can start a session.")
 		return
 	end
 	if self.pending then
