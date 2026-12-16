@@ -29,13 +29,21 @@ local RAIDERS = {
 	{ "Gale", "SHAMAN", "Raider", "Main" },
 }
 
--- Molten Core drops: item id, item level. Two are held by raiders, not you,
+-- Molten Core drops: item id, item level. The first DEMO_ITEMS the client
+-- knows are used, repeated if it knows fewer. Two are held by raiders, not you,
 -- to show the holder trading what was awarded.
 local LOOT = {
 	{ 16800, 66 }, { 16901, 76 }, { 18814, 78 }, { 17076, 77 },
 	{ 18821, 67 }, { 19147, 66 }, { 17063, 78 }, { 18820, 66 },
 	{ 16916, 76 }, { 17102, 78 }, { 17110, 70 }, { 18817, 78 },
+	{ 17182, 80 }, { 19019, 80 }, { 18803, 66 }, { 18806, 66 },
+	{ 18808, 66 }, { 18809, 66 }, { 18810, 66 }, { 18811, 66 },
+	{ 18812, 66 }, { 18813, 66 }, { 18815, 66 }, { 18816, 70 },
+	{ 18822, 68 }, { 18823, 66 }, { 18824, 66 }, { 18829, 66 },
+	{ 18832, 70 }, { 18842, 70 }, { 19136, 71 }, { 19137, 74 },
+	{ 19138, 78 }, { 17069, 75 }, { 17071, 68 }, { 17073, 68 },
 }
+local DEMO_ITEMS = 30
 local HELD_BY = { [4] = "Thorn", [9] = "Moss" }
 local GEAR = { "16812", "16814", "16822", "16830", "16835", "16839", "18203", "17069" }
 local NOTES = { "Main set", "Off spec heals", "Minor upgrade", "For PvP set", "Would complete 3-set" }
@@ -140,7 +148,9 @@ function Demo:Start()
 		end
 	end
 	for index, loot in ipairs(LOOT) do
-		add(loot[1], loot[2], HELD_BY[index])
+		if #items < DEMO_ITEMS then
+			add(loot[1], loot[2], HELD_BY[index])
+		end
 	end
 	-- A client without those items: use what you are wearing instead.
 	if #items < 4 then
@@ -148,6 +158,16 @@ function Demo:Start()
 			local itemID = GetInventoryItemID("player", slot)
 			local link = GetInventoryItemLink("player", slot)
 			add(itemID, link and C_Item.GetDetailedItemLevelInfo(link) or 0)
+		end
+	end
+	-- Repeat what the client knows until there are DEMO_ITEMS, so a long
+	-- list always shows how the windows scroll.
+	local known = #items
+	for index = known + 1, known > 0 and DEMO_ITEMS or 0 do
+		local source = items[(index - 1) % known + 1]
+		local copy = OL.Session:Prepare({ packed = source.packed, ilvl = source.ilvl, holder = me })
+		if copy.link then
+			items[#items + 1] = copy
 		end
 	end
 	if #items == 0 then

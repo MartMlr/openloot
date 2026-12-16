@@ -179,6 +179,132 @@ local function trim(text)
 	return (text:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+-- A short stat line for an item, e.g. "+10 Sta +9 Int 35 SP 2% Crit", from
+-- the item's stats and its Equip: lines. Empty until the client has the item;
+-- the windows redraw when it loads. Worked out once per link.
+local STAT_ORDER = {
+	{ "ITEM_MOD_STRENGTH_SHORT", "Str" },
+	{ "ITEM_MOD_AGILITY_SHORT", "Agi" },
+	{ "ITEM_MOD_STAMINA_SHORT", "Sta" },
+	{ "ITEM_MOD_INTELLECT_SHORT", "Int" },
+	{ "ITEM_MOD_SPIRIT_SHORT", "Spi" },
+	{ "ITEM_MOD_SPELL_POWER_SHORT", "SP" },
+	{ "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT", "SP" },
+	{ "ITEM_MOD_SPELL_HEALING_DONE_SHORT", "Heal" },
+	{ "ITEM_MOD_ATTACK_POWER_SHORT", "AP" },
+	{ "ITEM_MOD_RANGED_ATTACK_POWER_SHORT", "RAP" },
+	{ "ITEM_MOD_CRIT_RATING_SHORT", "Crit" },
+	{ "ITEM_MOD_HASTE_RATING_SHORT", "Haste" },
+	{ "ITEM_MOD_HIT_RATING_SHORT", "Hit" },
+	{ "ITEM_MOD_MASTERY_RATING_SHORT", "Mast" },
+	{ "ITEM_MOD_VERSATILITY", "Vers" },
+	{ "ITEM_MOD_EXPERTISE_RATING_SHORT", "Exp" },
+	{ "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT", "Def" },
+	{ "ITEM_MOD_DODGE_RATING_SHORT", "Dodge" },
+	{ "ITEM_MOD_PARRY_RATING_SHORT", "Parry" },
+	{ "ITEM_MOD_BLOCK_RATING_SHORT", "Block" },
+	{ "ITEM_MOD_MANA_REGENERATION_SHORT", "MP5" },
+	{ "ITEM_MOD_POWER_REGEN0_SHORT", "MP5" },
+	{ "RESISTANCE2_NAME", "FR" },
+	{ "RESISTANCE3_NAME", "NR" },
+	{ "RESISTANCE4_NAME", "FrR" },
+	{ "RESISTANCE5_NAME", "SR" },
+	{ "RESISTANCE6_NAME", "AR" },
+}
+-- Equip: lines older items use instead of stats. Lowercased before matching.
+local EQUIP_LINES = {
+	{ "damage and healing done by magical spells and effects by up to (%d+)", "SP" },
+	{ "spell power by (%d+)", "SP" },
+	{ "healing done by spells and effects by up to (%d+)", "Heal" },
+	{ "attack power by (%d+)", "AP" },
+	{ "critical strike with spells by (%d+)%%", "Spell Crit", "%" },
+	{ "critical strike by (%d+)%%", "Crit", "%" },
+	{ "hit with spells by (%d+)%%", "Spell Hit", "%" },
+	{ "chance to hit by (%d+)%%", "Hit", "%" },
+	{ "(%d+) mana per 5 sec", "MP5" },
+	{ "defense by (%d+)", "Def" },
+	{ "dodge an attack by (%d+)%%", "Dodge", "%" },
+}
+local STAT_COLOR = "|cffaab4c4"
+local statCache = {}
+
+local function readStats(link)
+	if C_Item and C_Item.GetItemStats then
+		local ok, stats = pcall(C_Item.GetItemStats, link)
+		if ok and type(stats) == "table" then
+			return stats
+		end
+	end
+	if GetItemStats then
+		local stats = {}
+		local ok, result = pcall(GetItemStats, link, stats)
+		if ok then
+			return type(result) == "table" and result or stats
+		end
+	end
+	return nil
+end
+
+function Items:StatText(link)
+	if type(link) ~= "string" or link == "" then
+		return ""
+	end
+	local known = statCache[link]
+	if known then
+		return known
+	end
+	if not C_Item.GetItemInfo(link) then
+		return ""
+	end
+	local amounts, order, percent = {}, {}, {}
+	local function add(label, value, unit)
+		value = tonumber(value)
+		if not value or value == 0 then
+			return
+		end
+		if not amounts[label] then
+			order[#order + 1] = label
+		end
+		amounts[label] = (amounts[label] or 0) + value
+		percent[label] = unit
+	end
+	local stats = readStats(link) or {}
+	for _, entry in ipairs(STAT_ORDER) do
+		add(entry[2], stats[entry[1]])
+	end
+	local tip = C_TooltipInfo and C_TooltipInfo.GetHyperlink and C_TooltipInfo.GetHyperlink(link)
+	for _, line in ipairs(tip and tip.lines or {}) do
+		local text = type(line.leftText) == "string" and line.leftText:lower() or ""
+		if text:find("^equip:") then
+			for _, pattern in ipairs(EQUIP_LINES) do
+				local value = text:match(pattern[1])
+				if value then
+					if not amounts[pattern[2]] then
+						add(pattern[2], value, pattern[3])
+					end
+					break
+				end
+			end
+		end
+	end
+	local parts = {}
+	for _, label in ipairs(order) do
+		local value = amounts[label]
+		if percent[label] then
+			parts[#parts + 1] = value .. "% " .. label
+		elseif label == "SP" or label == "Heal" or label == "AP" or label == "RAP" or label == "MP5" then
+			parts[#parts + 1] = value .. " " .. label
+		else
+			parts[#parts + 1] = "+" .. value .. " " .. label
+		end
+	end
+	local text = table.concat(parts, " ")
+	if text ~= "" then
+		statCache[link] = text
+	end
+	return text
+end
+
 function Items:RowMeta(item)
 	local parts = {}
 	if item.ilvl and item.ilvl > 0 then
@@ -196,7 +322,12 @@ function Items:RowMeta(item)
 	if slotName ~= "" then
 		parts[#parts + 1] = slotName
 	end
-	return table.concat(parts, "· ")
+	local text = table.concat(parts, "· ")
+	local stats = self:StatText(item.link)
+	if stats ~= "" then
+		text = text .. "   " .. STAT_COLOR .. stats .. "|r"
+	end
+	return text
 end
 
 function Items:PlayerCanUse(link, equipLoc, classID, subClassID)

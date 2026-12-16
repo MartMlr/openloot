@@ -61,6 +61,22 @@ local function walkCols(apply)
 	end
 end
 
+-- The width the window needs: the icon column, then a row of every column
+-- and, after a small gap, the hovered row's Vote and Award buttons, plus
+-- room for the scroll bar. No more, so the buttons sit next to Votes.
+local ACTIONS = 118
+local SCROLL_ROOM = 10
+
+function Frame:WantWidth(iconWidth)
+	local columnsEnd = 0
+	walkCols(function(_, left, width)
+		columnsEnd = left + width
+	end)
+	local ui = OL.UI
+	local row = columnsEnd + ui:P(12) + ui:P(ACTIONS) + ui:P(4)
+	return ui:Snap(iconWidth + ui:P(4) + row + ui:P(SCROLL_ROOM) + 2 * ui:P(4))
+end
+
 function Frame:Ensure()
 	if self.frame then
 		return
@@ -240,8 +256,10 @@ function Frame:Refresh()
 	local iconWidth = (cols - 1) * colStep + iconSize
 	self.iconPane:SetWidth(iconWidth)
 	if not self.frame.collapsed then
-		local want = iconWidth + 788
-		if not self.frame.userSized or self.frame:GetWidth() < want then
+		-- Columns have fixed widths, so any extra width is empty space between
+		-- Votes and the buttons: the width always fits. Height stays resizable.
+		local want = self:WantWidth(iconWidth)
+		if math.abs(self.frame:GetWidth() - want) > 0.5 then
 			self.frame:SetWidth(want)
 		end
 		self.frame.expandedHeight = self.frame:GetHeight()

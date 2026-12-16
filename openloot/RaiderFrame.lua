@@ -204,6 +204,7 @@ function Frame:Refresh()
 		overscroll = view - step
 	end
 	local filled = #visible > 0 and OL.UI:Snap(#visible * stride) or 0
+	self.scroll.realHeight = filled
 	self.scroll.content:SetHeight(math.max(1, OL.UI:Snap(filled + overscroll)))
 	local maxScroll = self.scroll:GetVerticalScrollRange() or 0
 	local current = OL.UI:Snap(self.scroll:GetVerticalScroll() or 0)

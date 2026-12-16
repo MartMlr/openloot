@@ -213,10 +213,128 @@ function UI:CreateScroll(parent)
 		end
 		self:SetVerticalScroll(nextScroll)
 	end)
-	scroll:SetScript("OnSizeChanged", function(self, width)
-		child:SetWidth(UI:Snap(width))
-	end)
+	UI:AddScrollBar(scroll)
 	return scroll
+end
+
+-- A thin bar on the right of a scroll area, in the window's flat style: a
+-- dark track and a grey thumb that lightens on hover and while dragged. Drag
+-- the thumb, click the track to page, or use the wheel. It shows only when
+-- the rows do not fit; then the rows narrow to make room. A list that adds
+-- empty space below its last row (so that row can scroll to the top) sets
+-- scroll.realHeight to the rows' own height, so a list that fits shows no bar.
+local BAR_WIDTH = 6
+local BAR_GAP = 4
+local THUMB_MIN = 18
+local THUMB_IDLE = { 0.3, 0.3, 0.33, 1 }
+local THUMB_HOT = { 0.5, 0.5, 0.54, 1 }
+
+function UI:AddScrollBar(scroll)
+	local child = scroll.content
+	local bar = CreateFrame("Button", nil, scroll)
+	bar:SetWidth(self:P(BAR_WIDTH))
+	bar:SetPoint("TOPRIGHT", scroll, "TOPRIGHT", 0, 0)
+	bar:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", 0, 0)
+	bar:SetFrameLevel(scroll:GetFrameLevel() + 30)
+	local track = bar:CreateTexture(nil, "BACKGROUND")
+	track:SetAllPoints()
+	track:SetTexture(self.WHITE)
+	track:SetVertexColor(0.07, 0.07, 0.08, 1)
+	local thumb = CreateFrame("Button", nil, bar)
+	thumb:SetWidth(self:P(BAR_WIDTH))
+	thumb:SetFrameLevel(bar:GetFrameLevel() + 1)
+	local fill = thumb:CreateTexture(nil, "ARTWORK")
+	fill:SetAllPoints()
+	fill:SetTexture(self.WHITE)
+	bar:Hide()
+	scroll.bar = bar
+
+	local function paintThumb()
+		local color = (thumb.dragging or thumb:IsMouseOver()) and THUMB_HOT or THUMB_IDLE
+		fill:SetVertexColor(color[1], color[2], color[3], color[4])
+	end
+	paintThumb()
+
+	local function layout()
+		local view = scroll:GetHeight() or 0
+		local range = scroll:GetVerticalScrollRange() or 0
+		local rows = scroll.realHeight or child:GetHeight() or 0
+		local show = view > 0 and range > 0.5 and rows > view + 0.5
+		local width = scroll:GetWidth() or 0
+		if show ~= bar:IsShown() or scroll.barWidthFor ~= width then
+			bar:SetShown(show)
+			scroll.barWidthFor = width
+			child:SetWidth(UI:Snap(math.max(1, width - (show and UI:P(BAR_WIDTH + BAR_GAP) or 0))))
+		end
+		if not show then
+			return
+		end
+		local barHeight = bar:GetHeight() or view
+		local size = math.max(UI:P(THUMB_MIN), UI:Snap(barHeight * view / (view + range)))
+		size = math.min(size, barHeight)
+		local travel = barHeight - size
+		local offset = travel * math.min(1, math.max(0, (scroll:GetVerticalScroll() or 0) / range))
+		thumb:SetHeight(size)
+		thumb:ClearAllPoints()
+		thumb:SetPoint("TOP", bar, "TOP", 0, -UI:Snap(offset))
+		scroll.barTravel = travel
+	end
+	scroll.UpdateBar = layout
+
+	local function scrollTo(value)
+		local range = scroll:GetVerticalScrollRange() or 0
+		scroll:SetVerticalScroll(UI:Snap(math.min(range, math.max(0, value))))
+	end
+
+	local function cursorY()
+		local _, y = GetCursorPosition()
+		return y / (bar:GetEffectiveScale() or 1)
+	end
+	thumb:SetScript("OnMouseDown", function(self, button)
+		if button ~= "LeftButton" then
+			return
+		end
+		self.dragging = true
+		self.startY = cursorY()
+		self.startScroll = scroll:GetVerticalScroll() or 0
+		paintThumb()
+		self:SetScript("OnUpdate", function()
+			local travel = scroll.barTravel or 0
+			if travel <= 0 then
+				return
+			end
+			local moved = self.startY - cursorY()
+			scrollTo(self.startScroll + moved * (scroll:GetVerticalScrollRange() or 0) / travel)
+		end)
+	end)
+	thumb:SetScript("OnMouseUp", function(self)
+		self.dragging = false
+		self:SetScript("OnUpdate", nil)
+		paintThumb()
+	end)
+	thumb:SetScript("OnEnter", paintThumb)
+	thumb:SetScript("OnLeave", paintThumb)
+	-- Clicking the track above or below the thumb moves one view's worth.
+	bar:SetScript("OnClick", function()
+		local top = thumb:GetTop()
+		local page = scroll:GetHeight() or 0
+		if top and cursorY() > top then
+			scrollTo((scroll:GetVerticalScroll() or 0) - page)
+		else
+			scrollTo((scroll:GetVerticalScroll() or 0) + page)
+		end
+	end)
+	bar:SetScript("OnMouseWheel", function(_, delta)
+		local wheel = scroll:GetScript("OnMouseWheel")
+		if wheel then
+			wheel(scroll, delta)
+		end
+	end)
+
+	scroll:SetScript("OnSizeChanged", layout)
+	scroll:SetScript("OnScrollRangeChanged", layout)
+	scroll:SetScript("OnVerticalScroll", layout)
+	child:HookScript("OnSizeChanged", layout)
 end
 
 local titleOrder = 0

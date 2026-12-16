@@ -7,7 +7,7 @@ Copy the `openloot` folder into `Interface/AddOns`. The folder name stays `openl
 - `/ol run` start a loot session, raid leader only. Asks every raider for the rare-or-better gear, tokens and recipes they looted in this raid that can still change hands. Never ammo, consumables, bags, reagents, trade goods or gems. Items bought, crafted or carried in from elsewhere are never listed, nor items already awarded and waiting to be traded. Raiders on an older version are named and left out.
 - `/ol mule {name}` that character takes the loot. `/ol mule` clears it and the leader takes it again.
 - `/ol trade` items still in your bags that were awarded to someone else.
-- `/ol demo` a simulated loot session on your client only: sample raiders answer, sample officers vote, and you can respond, award, reassign, skip and reopen. Nothing is sent or kept. `/ol demo off`, or closing the council window, ends it. Not while OpenLoot runs for a raid.
+- `/ol demo` a simulated 30-item loot session on your client only: sample raiders answer, sample officers vote, and you can respond, award, reassign, skip and reopen. Nothing is sent or kept. `/ol demo off`, or closing the council window, ends it. Not while OpenLoot runs for a raid.
 - `/ol v` who is current, outdated, or missing the addon.
 - `/ol h` award history, latest session first, export if needed.
 - `/ol resize` show or hide the window resize handles.
