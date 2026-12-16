@@ -23,10 +23,12 @@ local SCAN_WAIT = 5
 --   M  leader catch-up copy of an award or close: id, index, winner, reason, response, time, award tail
 --      The award tail is the council votes for the winner, the winner's two
 --      equipped items (packed) and their note.
+--   U  reopen a settled item (a reassign sends U, then A): id, index
 --   E  session over: id
 --   Y  (whisper) the session this client asked about is over
 --   Q  ask the leader to catch this client up: the session id this client
---      has (or empty), then per item  vote hash, ballot hash, settled (1/0)
+--      has (or empty), then per item  vote hash, ballot hash, settled as
+--      (winner, s, d, or 0 for open)
 -- An empty holder means the session owner. ref is the holder's own index into
 -- the bag scan they sent, so bag, slot and guid never leave their client.
 
@@ -394,6 +396,10 @@ function Session:OnScan(sender, fields)
 end
 
 function Session:Run()
+	if OL.Demo:IsOn() then
+		OL:Print("The demo is running. /ol demo off first.")
+		return
+	end
 	if not OL:IsLive() then
 		OL:Print("OpenLoot only runs inside a raid.")
 		return
@@ -530,19 +536,87 @@ function Session:Settle(id, index, winner, closed, response, when, ...)
 	return true
 end
 
+-- Put a settled item back up: no winner, no skip or disenchant, no history
+-- row, and no trade owed for it. Returns false if it was not settled.
+function Session:Reopen(id, index)
+	local item = self:Item(id, index)
+	if not item or not (item.awardedTo or item.closed) then
+		return false
+	end
+	id = self.active.id
+	item.awardedTo = nil
+	item.closed = nil
+	OL.Trade:Unaward(id, index)
+	OL.History:RemoveAward(id, index)
+	redrawSoon(true, true)
+	return true
+end
+
+-- What a settled item went to, for the catch-up digest: "0" when open.
+local function settledAs(item)
+	if item.awardedTo then
+		return item.awardedTo
+	end
+	return item.closed and CLOSE_CODE[item.closed] or "0"
+end
+
+local function announce(text)
+	if OL.Demo:IsOn() then
+		OL:Print(text)
+	else
+		pcall(SendChatMessage, text, IsInRaid() and "RAID" or "PARTY")
+	end
+end
+
+-- The council's Reopen button.
+function Session:ReopenItem(index)
+	local item = self.active and self.active.items[index]
+	if not item or not OL.Council:IsLocalCouncil() then
+		return
+	end
+	local previous = item.awardedTo
+	local id = self.active.id
+	if not self:Reopen(id, index) then
+		return
+	end
+	repaint()
+	send("U", tag(id), index)
+	if previous then
+		announce(item.link .. " is back up: no longer awarded to " .. previous .. ".")
+	end
+end
+
+-- Award an open item, or reassign one already awarded, skipped or
+-- disenchanted. A reassign reopens the item first (U), then awards it (A).
 function Session:Award(index, winner)
 	local item = self.active and self.active.items[index]
-	if not item or item.awardedTo or item.closed or not OL.Council:IsLocalCouncil() then
+	if not item or not OL.Council:IsLocalCouncil() then
 		return
 	end
 	local id = self.active.id
 	winner = OL:ShortName(winner)
+	if winner == "" or item.awardedTo == winner then
+		return
+	end
+	local previous = item.awardedTo or (item.closed and CLOSE_LABEL[item.closed])
+	local selected = OL.CouncilFrame.selected
+	if previous then
+		self:Reopen(id, index)
+		send("U", tag(id), index)
+	end
 	local vote = item.votes[winner]
 	local award = OL.History:Capture(id, index, item, winner, vote and vote.response or "", time())
 	self:Settle(id, index, winner, nil, award.response, award.time, award.votes, award.gear1, award.gear2, award.note)
+	if previous then
+		OL.CouncilFrame.selected = selected
+	end
 	repaint()
 	send("A", tag(id), index, winner, OL:ResponseCode(award.response), award.time, tail(award))
-	pcall(SendChatMessage, winner .. " was awarded " .. item.link, IsInRaid() and "RAID" or "PARTY")
+	if previous then
+		announce(item.link .. " reassigned to " .. winner .. " (was " .. previous .. ").")
+	else
+		announce(winner .. " was awarded " .. item.link)
+	end
 end
 
 function Session:Close(index, reason)
@@ -624,7 +698,7 @@ function Session:Digest()
 	for _, item in ipairs(self.active and self.active.items or {}) do
 		parts[#parts + 1] = hash(item.votes, describeVote)
 		parts[#parts + 1] = hash(item.ballots, describeBallot)
-		parts[#parts + 1] = (item.awardedTo or item.closed) and "1" or "0"
+		parts[#parts + 1] = settledAs(item)
 	end
 	return parts
 end
@@ -667,8 +741,14 @@ function Session:Answer(sender, f)
 		elseif not same and item.votes[who] then
 			self:SendVotes(sender, index, item, who)
 		end
-		if same and f[base + 2] ~= "1" and (item.awardedTo or item.closed) then
-			self:SendMark(sender, index, item)
+		-- An older client sends "1" for any settled item; it just gets the mark.
+		local settled = settledAs(item)
+		if same and f[base + 2] ~= settled then
+			if settled == "0" then
+				sendTo(sender, "U", tag(self.active.id), index)
+			else
+				self:SendMark(sender, index, item)
+			end
 		end
 	end
 	OL.Comms:Release()
@@ -885,8 +965,17 @@ function handlers.M(self, sender, f)
 	end
 	local winner, reason = textOrNil(f[3]), CLOSE_FROM[f[4]]
 	if winner or reason then
+		-- The leader's copy wins: a reassign this client missed reopens it first.
+		local item = self:Item(f[1], tonumber(f[2]))
+		if item and settledAs(item) ~= "0" and settledAs(item) ~= (winner or CLOSE_CODE[reason]) then
+			self:Reopen(f[1], tonumber(f[2]))
+		end
 		self:Settle(f[1], tonumber(f[2]), winner, reason, reason or OL:ResponseFromCode(f[5]) or "", numberOrNil(f[6]) or time(), readTail(f, 7))
 	end
+end
+
+function handlers.U(self, _, f)
+	self:Reopen(f[1], tonumber(f[2]))
 end
 
 function handlers.E(self, sender, f)
@@ -906,4 +995,4 @@ function Session:OnComm(sender, op, fields)
 	handlers[op](self, sender, fields)
 end
 
-OL.Comms:Route(Session, "q", "x", "X", "Q", "Y", "S", "V", "K", "B", "L", "A", "C", "M", "E")
+OL.Comms:Route(Session, "q", "x", "X", "Q", "Y", "S", "V", "K", "B", "L", "A", "C", "M", "U", "E")

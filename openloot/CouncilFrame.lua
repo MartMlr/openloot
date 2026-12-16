@@ -72,6 +72,10 @@ function Frame:Ensure()
 		frame.expandedHeight = height
 	end
 	frame.CloseAction = function()
+		if OL.Demo:IsOn() then
+			OL.Demo:Stop()
+			return
+		end
 		if UnitIsGroupLeader("player") and OL.Session and OL.Session:IsActive() then
 			OL.Session:End()
 		end
@@ -108,6 +112,12 @@ function Frame:Ensure()
 	end)
 	self.disenchant:SetScript("OnClick", function()
 		OL.Session:Close(self.selected, "disenchant")
+	end)
+	-- A settled item: put it back up for a new award, skip or disenchant.
+	self.reopen = OL.UI:FlatButton(self.main, "Reopen", 70, 18)
+	self.reopen:SetPoint("TOPRIGHT", 0, 0)
+	self.reopen:SetScript("OnClick", function()
+		OL.Session:ReopenItem(self.selected)
 	end)
 	self.itemText = OL.UI:Text(self.main, "OVERLAY", "GameFontHighlight")
 	self.itemText:SetPoint("TOPLEFT", 2 * OL.UI:Pixel(), 0)
@@ -162,11 +172,18 @@ function Frame:HoverRow(row)
 		return
 	end
 	row:SetBackdropColor(0.18, 0.18, 0.22, 1)
-	if row.actions and not row.awarded then
-		row.actions:Show()
-	elseif row.actions then
-		row.actions:Hide()
+	if not row.actions then
+		return
 	end
+	local winner = row.item and row.item.awardedTo
+	if row.awarded and winner == row.short then
+		row.actions:Hide()
+		return
+	end
+	row.actions.vote:SetShown(not row.awarded)
+	row.actions.award:SetText(row.awarded and "Reassign" or "Award")
+	row.actions.award:SetWidth(row.awarded and 70 or 58)
+	row.actions:Show()
 end
 
 function Frame:QueueHoverCheck(row)
@@ -278,11 +295,14 @@ function Frame:Refresh()
 	local open = item and not item.awardedTo and not item.closed
 	self.skip:SetShown(open and true or false)
 	self.disenchant:SetShown(open and true or false)
+	self.reopen:SetShown(item and not open and true or false)
 	local namePad = 2 * OL.UI:Pixel()
 	self.itemText:ClearAllPoints()
 	self.itemText:SetPoint("LEFT", self.main, "TOPLEFT", namePad, -9)
 	if open then
 		self.itemText:SetPoint("RIGHT", self.skip, "LEFT", -4, 0)
+	elseif item then
+		self.itemText:SetPoint("RIGHT", self.reopen, "LEFT", -4, 0)
 	else
 		self.itemText:SetPoint("RIGHT", self.main, "TOPRIGHT", 0, -9)
 	end
@@ -378,7 +398,7 @@ function Frame:FillRoster(item, shared)
 		end
 		self:FillRow(row, member, item, mine)
 		row.awarded = done
-		if done then
+		if done and row.short == item.awardedTo then
 			row.actions:Hide()
 		end
 		row:ClearAllPoints()

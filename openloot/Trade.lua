@@ -297,6 +297,25 @@ function Trade:Remove(key)
 	self:Refresh()
 end
 
+-- The item was reopened or reassigned: nothing is owed for it any more.
+function Trade:Unaward(sessionId, index)
+	local key = tostring(sessionId or "") .. ":" .. tostring(index)
+	for position, entry in ipairs(self.list) do
+		if entry.key == key then
+			table.remove(self.list, position)
+			self:Save()
+			if self.frame and self.frame:IsShown() then
+				if #self.list == 0 then
+					self:Hide()
+				else
+					self:Refresh()
+				end
+			end
+			return
+		end
+	end
+end
+
 function Trade:Start(entry)
 	local unit = OL:GroupUnit(entry.winner)
 	if not unit then

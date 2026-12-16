@@ -333,6 +333,36 @@ function Items:LootedHere()
 	return counts
 end
 
+-- What a loot council hands out: gear, plus the tokens, recipes and quest
+-- items that bosses drop. Never ammo, quivers, bags, consumables, reagents,
+-- trade goods, gems, enchants or keys, and never shirts or tabards.
+local CLASS = Enum.ItemClass or {}
+local COUNCIL_CLASS = {
+	[CLASS.Weapon or 2] = true,
+	[CLASS.Armor or 4] = true,
+	[CLASS.Recipe or 9] = true,
+	[CLASS.Questitem or 12] = true,
+	[CLASS.Miscellaneous or 15] = true,
+}
+local NOT_GEAR = {
+	INVTYPE_AMMO = true,
+	INVTYPE_QUIVER = true,
+	INVTYPE_BAG = true,
+	INVTYPE_BODY = true,
+	INVTYPE_TABARD = true,
+}
+
+function Items:IsCouncilLoot(link)
+	local _, _, _, equipLoc, _, classID = C_Item.GetItemInfoInstant(link)
+	if classID == nil or not COUNCIL_CLASS[classID] then
+		return false
+	end
+	if (classID == (CLASS.Weapon or 2) or classID == (CLASS.Armor or 4)) and (NOT_GEAR[equipLoc] or equipLoc == nil or equipLoc == "") then
+		return false
+	end
+	return true
+end
+
 -- Items already awarded and waiting to be traded are not offered again.
 local function owedGuids()
 	local owed = {}
@@ -362,6 +392,7 @@ function Items:ScanBags()
 				guid = ok and type(guid) == "string" and guid ~= "" and guid or nil
 				if link and quality and quality >= MIN_QUALITY
 					and itemID and (allowed[itemID] or 0) > 0
+					and self:IsCouncilLoot(link)
 					and not (guid and owed[guid])
 					and (not C_Item.IsBound(location) or self:IsTradeable(bag, slot)) then
 					allowed[itemID] = allowed[itemID] - 1

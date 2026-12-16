@@ -71,6 +71,10 @@ end
 -- linger: seconds to wait before sending if nothing is queued yet, so quick
 -- clicks (responses, ballots) leave together in one frame.
 function Comms:Send(payload, target, linger)
+	-- The demo is local only.
+	if OL.Demo and OL.Demo:IsOn() then
+		return
+	end
 	if not target and not self:Channel() then
 		if not self.toldGroup then
 			self.toldGroup = true
@@ -222,7 +226,7 @@ local function rebuild(sender, part)
 end
 
 function Comms:OnMessage(sender, message)
-	if self:IsSelf(sender) then
+	if self:IsSelf(sender) or (OL.Demo and OL.Demo:IsOn()) then
 		return
 	end
 	for part in (message .. PACK):gmatch("(.-)\30") do

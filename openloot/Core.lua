@@ -91,6 +91,10 @@ end
 local roster
 
 function OL:Roster()
+	local demo = self.Demo and self.Demo:Roster()
+	if demo then
+		return demo
+	end
 	if roster then
 		return roster
 	end
@@ -263,6 +267,8 @@ function OL:Slash(message)
 	cmd = (cmd or ""):lower()
 	if cmd == "run" then
 		self.Session:Run()
+	elseif cmd == "demo" then
+		self.Demo:Slash(message:match("^%S+%s+(.+)$"))
 	elseif cmd == "h" or cmd == "history" then
 		self.History:Toggle()
 	elseif cmd == "trade" then
@@ -275,7 +281,7 @@ function OL:Slash(message)
 		local name = message:match("^%S+%s+(.+)$")
 		self.RaidMode:SetMule(name)
 	else
-		self:Print("Commands: run, trade, v, h, resize, mule")
+		self:Print("Commands: run, trade, v, h, resize, mule, demo")
 	end
 end
 

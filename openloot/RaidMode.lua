@@ -153,7 +153,8 @@ end
 -- whispers it to one raider who asked; nil tells the whole raid.
 function Raid:Broadcast(target)
 	local SEP = OL.Comms.SEP
-	OL.Comms:Send("T" .. SEP .. "1" .. SEP .. (self:MuleName() or "") .. SEP .. tostring(OL.db.activeRaid.mapID or ""), target)
+	local stamp = self:Stamp(target)
+	OL.Comms:Send("T" .. SEP .. "1" .. SEP .. (self:MuleName() or "") .. SEP .. tostring(OL.db.activeRaid.mapID or "") .. SEP .. stamp, target)
 end
 
 function Raid:Enable()
@@ -179,7 +180,19 @@ end
 
 -- T with "0": OpenLoot is not running. target as in Broadcast.
 function Raid:BroadcastOff(target)
-	OL.Comms:Send("T" .. OL.Comms.SEP .. "0", target)
+	local SEP = OL.Comms.SEP
+	OL.Comms:Send("T" .. SEP .. "0" .. SEP .. SEP .. SEP .. self:Stamp(target), target)
+end
+
+-- Every T carries when the leader's state last changed. Telling the whole
+-- raid is a change and gets a new stamp; answering one raider repeats the
+-- current one. Whispers queue behind raid messages, so an answer sent before
+-- a change can arrive after it: the raider drops a T older than one it has.
+function Raid:Stamp(target)
+	if not target then
+		OL.db.raidStamp = math.max(time(), (OL.db.raidStamp or 0) + 1)
+	end
+	return tostring(OL.db.raidStamp or 0)
 end
 
 function Raid:Off()
@@ -337,6 +350,10 @@ function Raid:RestoreIfSaved(map)
 end
 
 function Raid:OnGroupLeft()
+	self.leaderStamp = nil
+	if OL.Demo:IsOn() then
+		OL.Demo:Stop(true)
+	end
 	self.needAsk = true
 	self.promptOpen = false
 	OL.Comms:Reset()
@@ -466,6 +483,15 @@ end
 function Raid:OnComm(sender, op, fields)
 	if not self:IsLeader(sender) or self:IsRunner() then
 		return
+	end
+	local stamp = tonumber(fields[4])
+	if stamp then
+		local from = OL:ShortName(sender)
+		if self.stampFrom == from and self.leaderStamp and stamp < self.leaderStamp then
+			return
+		end
+		self.stampFrom = from
+		self.leaderStamp = stamp
 	end
 	local wasOn = self:IsOn()
 	local wasCollecting = self.collecting and true or false

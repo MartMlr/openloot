@@ -100,6 +100,22 @@ function History:AddAward(sessionId, award)
 	end
 end
 
+function History:RemoveAward(sessionId, index)
+	local session = OL.db.history and OL.db.history.sessions[sessionId]
+	if not session then
+		return
+	end
+	for position, existing in ipairs(session.awards) do
+		if existing.index == index then
+			table.remove(session.awards, position)
+			break
+		end
+	end
+	if self.frame and self.frame:IsShown() then
+		self:Refresh()
+	end
+end
+
 function History:Toggle()
 	self:EnsureFrame()
 	if self.frame:IsShown() then

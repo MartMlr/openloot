@@ -107,10 +107,16 @@ function Council:Info(name)
 		return nil
 	end
 	local short = OL:ShortName(name)
+	if OL.Demo and OL.Demo:IsOn() then
+		return OL.Demo:Info(short) or OL.Demo:Info(name)
+	end
 	return self.byShort[short]
 end
 
 function Council:IsLocalCouncil()
+	if OL.Demo and OL.Demo:IsOn() then
+		return true
+	end
 	if not IsInRaid() then
 		return false
 	end
