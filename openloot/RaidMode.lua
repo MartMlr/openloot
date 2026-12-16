@@ -360,11 +360,9 @@ function Raid:ConsiderPrompt()
 		return
 	end
 	if not self:CanLead() then
-		-- Only retry while group or guild info may still be loading. In a raid
-		-- without the lead, a roster update tries again if we are given it.
-		if IsInRaid() and not UnitIsGroupLeader("player") then
-			return
-		end
+		-- Right after a loading screen the game can briefly say we are not
+		-- the leader, and zoning fires no roster update, so keep retrying for
+		-- a while (PROMPT_TRIES x PROMPT_RETRY seconds) after each zone-in.
 		self:RetryPrompt()
 		return
 	end

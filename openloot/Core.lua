@@ -427,18 +427,35 @@ function handlers.UI_INFO_MESSAGE(...)
 	OL.Trade:OnInfo(...)
 end
 
+-- An error in OpenLoot is printed in chat, once per message, and passed to
+-- the game's error handler (BugSack and the like) without breaking the rest.
+local reported = {}
+
+local function report(err)
+	local text = tostring(err)
+	if not reported[text] then
+		reported[text] = true
+		print("|cffff5555OpenLoot error|r: " .. text .. " (version " .. OL:Version() .. ")")
+		local handler = geterrorhandler and geterrorhandler()
+		if handler then
+			pcall(handler, err)
+		end
+	end
+	return text
+end
+
 events = CreateFrame("Frame")
 OL:Listen("ADDON_LOADED", true)
 OL:Listen("PLAYER_ENTERING_WORLD", true)
 OL:SyncGroupListen(true)
 events:SetScript("OnEvent", function(_, eventName, ...)
 	if OL.ready or eventName == "ADDON_LOADED" then
-		handlers[eventName](...)
+		xpcall(handlers[eventName], report, ...)
 	end
 end)
 
 SLASH_OPENLOOT1 = "/openloot"
 SLASH_OPENLOOT2 = "/ol"
 SlashCmdList.OPENLOOT = function(message)
-	OL:Slash(message or "")
+	xpcall(OL.Slash, report, OL, message or "")
 end
