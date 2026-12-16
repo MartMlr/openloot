@@ -6,6 +6,7 @@
 ## SavedVariables: OpenLootDB
 ## AllowLoadGameType: standard, camelot
 ## Category-enUS: Loot
+## X-Demo: 1
 
 Core.lua
 Comms.lua

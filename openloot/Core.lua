@@ -164,6 +164,12 @@ function OL:Me()
 	return self.me
 end
 
+-- The demo is a development tool. The .toc of a development copy says
+-- "## X-Demo: 1" and lists Demo.lua; build.sh leaves both out of a release.
+function OL:HasDemo()
+	return C_AddOns.GetAddOnMetadata(ADDON, "X-Demo") == "1"
+end
+
 function OL:Version()
 	return C_AddOns.GetAddOnMetadata(ADDON, "Version") or "0"
 end
@@ -302,7 +308,7 @@ function OL:Slash(message)
 	cmd = (cmd or ""):lower()
 	if cmd == "run" then
 		self.Session:Run()
-	elseif cmd == "demo" then
+	elseif cmd == "demo" and self:HasDemo() then
 		self.Demo:Slash(message:match("^%S+%s+(.+)$"))
 	elseif cmd == "h" or cmd == "history" then
 		self.History:Toggle()
@@ -316,7 +322,7 @@ function OL:Slash(message)
 		local name = message:match("^%S+%s+(.+)$")
 		self.RaidMode:SetMule(name)
 	else
-		self:Print("Commands: run, trade, v, h, resize, mule, demo")
+		self:Print("Commands: run, trade, v, h, resize, mule" .. (self:HasDemo() and ", demo" or ""))
 	end
 end
 
