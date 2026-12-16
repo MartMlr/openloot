@@ -43,7 +43,7 @@ The collector is the pack mule, or the raid leader when no mule is set. Solo, Op
 | `GROUP_ROSTER_UPDATE` | In a group | Re-read once, 0.3s after a burst. Checks the leader and the pack mule, asks a new leader about OpenLoot |
 | `GROUP_LEFT` | In a group | Clears the session and restores Pass on Loot |
 | `CHAT_MSG_ADDON` | In a raid | OpenLoot messages only. Not in parties or dungeons |
-| `CHAT_MSG_LOOT` | In a raid instance running OpenLoot | Notes what you loot, so `/ol run` only lists raid loot |
+| `CHAT_MSG_LOOT` | In a raid instance | Notes what you loot, so `/ol run` lists unbound raid drops but not BoEs brought in. Bound drops still in their trade window are listed whether noted or not |
 | `START_LOOT_ROLL` | Collector, in the raid | Auto-need |
 | `CONFIRM_LOOT_ROLL` | Collector, in the raid | Hides the need confirm |
 | `LOOT_READY` | Raid leader, in the raid | On master loot, gives each item to the mule, or the leader |

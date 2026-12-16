@@ -193,8 +193,9 @@ function Raid:SyncListen()
 	OL:Listen("CONFIRM_LOOT_ROLL", collect)
 	OL:Listen("LOOT_READY", runner)
 	OL:Listen("CONFIRM_LOOT_DISTRIBUTION", runner)
-	-- Loot lines (for /ol run) only in a raid that is running OpenLoot.
-	OL:Listen("CHAT_MSG_LOOT", live and self:IsOn() and true or false)
+	-- Loot lines (for /ol run) in any raid instance, so loot from bosses
+	-- killed before OpenLoot was turned on still counts. Cheap: loot only.
+	OL:Listen("CHAT_MSG_LOOT", live and true or false)
 end
 
 function Raid:ApplyLootRole()

@@ -521,12 +521,19 @@ function Items:ScanBags()
 				local itemID = link and C_Item.GetItemInfoInstant(link)
 				local ok, guid = pcall(C_Item.GetItemGUID, location)
 				guid = ok and type(guid) == "string" and guid ~= "" and guid or nil
+				-- A bound item still in its trade window is fresh boss loot,
+				-- recorded or not. An unbound one could be anything (a BoE
+				-- from the auction house), so it needs a recorded loot line.
+				local bound = C_Item.IsBound(location)
+				local fresh = bound and self:IsTradeable(bag, slot)
+				local recorded = itemID and (allowed[itemID] or 0) > 0
 				if link and quality and quality >= MIN_QUALITY
-					and itemID and (allowed[itemID] or 0) > 0
+					and itemID and (fresh or (not bound and recorded))
 					and self:IsCouncilLoot(link)
-					and not (guid and owed[guid])
-					and (not C_Item.IsBound(location) or self:IsTradeable(bag, slot)) then
-					allowed[itemID] = allowed[itemID] - 1
+					and not (guid and owed[guid]) then
+					if recorded then
+						allowed[itemID] = allowed[itemID] - 1
+					end
 					found[#found + 1] = {
 						link = link,
 						ilvl = self:ItemLevel(link, location) or 0,
