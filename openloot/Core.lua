@@ -19,6 +19,21 @@ OL.Demo = {
 		OL:Print("The demo is not loaded yet: fully quit and restart WoW (a /reload is not enough for a new addon file).")
 	end,
 }
+-- Settings.lua replaces this, for the same reason: a /reload after updating
+-- does not load the new file, and OpenLoot must keep working until a restart.
+OL.Settings = {
+	Init = function() end,
+	NotifySession = function() end,
+	Toggle = function()
+		OL:Print("Settings need a full restart of WoW after this update (a /reload is not enough).")
+	end,
+	ToggleLootWindows = function()
+		OL.Session:ShowUI()
+	end,
+	ToggleMinimap = function()
+		OL.Settings.Toggle()
+	end,
+}
 local events
 local listening = {}
 
@@ -43,6 +58,16 @@ local defaults = {
 	passTouch = nil,
 	looted = {},
 	frames = {},
+	-- What /ol config changes. See Settings.lua.
+	settings = {
+		scale = 1,
+		fontSize = 12,
+		locked = false,
+		sound = true,
+		flash = true,
+		minimap = true,
+		minimapAngle = 200,
+	},
 }
 
 local function copyDefaults(dst, src)
@@ -318,11 +343,42 @@ function OL:Slash(message)
 		self.Versions:Toggle()
 	elseif cmd == "resize" then
 		self.UI:ToggleResize()
+	elseif cmd == "config" or cmd == "settings" or cmd == "options" then
+		self.Settings:Toggle()
+	elseif cmd == "show" or cmd == "loot" then
+		self.Settings:ToggleLootWindows()
+	elseif cmd == "minimap" then
+		self.Settings:ToggleMinimap()
 	elseif cmd == "mule" then
 		local name = message:match("^%S+%s+(.+)$")
 		self.RaidMode:SetMule(name)
 	else
-		self:Print("Commands: run, trade, v, h, resize, mule" .. (self:HasDemo() and ", demo" or ""))
+		self:Help()
+	end
+end
+
+local HELP = {
+	{ "run", "Start a loot session (raid leader)" },
+	{ "show", "Show or hide the loot windows" },
+	{ "mule {name}", "That character collects the loot; /ol mule alone clears it" },
+	{ "trade", "Items in your bags awarded to someone else" },
+	{ "h", "Award history: search, by player, CSV export" },
+	{ "v", "Who has which OpenLoot version" },
+	{ "config", "Settings: size, text, lock, sound, minimap" },
+	{ "minimap", "Show or hide the minimap button" },
+}
+
+function OL:Help()
+	self:Print("Commands (/ol or /openloot):")
+	local lines = {}
+	for _, entry in ipairs(HELP) do
+		lines[#lines + 1] = entry
+	end
+	if self:HasDemo() then
+		lines[#lines + 1] = { "demo", "A sample loot session on your client only; /ol demo off ends it" }
+	end
+	for _, entry in ipairs(lines) do
+		print("   |cff6cb6ff/ol " .. entry[1] .. "|r  |cff8f97a6" .. entry[2] .. "|r")
 	end
 end
 
@@ -341,6 +397,7 @@ function handlers.ADDON_LOADED(name)
 	OL.History:Init()
 	OL.Trade:Init()
 	OL.Versions:Init()
+	OL.Settings:Init()
 	OL.ready = true
 	OL:Listen("ADDON_LOADED", false)
 end

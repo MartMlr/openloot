@@ -6,13 +6,115 @@ local UI = OL.UI
 UI.WHITE = "Interface\\Buttons\\WHITE8X8"
 UI.FONT = "Fonts\\ARIALN.ttf"
 UI.FONT_SIZE = 12
+UI.TITLE_H = 26
+UI.PAD = 6
 
+-- One palette for every window: a cool, dark slate with the OpenLoot blue as
+-- the accent. Everything that draws a colour takes it from here.
+UI.C = {
+	bg = { 0.055, 0.060, 0.075, 0.97 },
+	title = { 0.085, 0.092, 0.115, 1 },
+	row = { 0.085, 0.092, 0.112, 1 },
+	rowAlt = { 0.070, 0.076, 0.094, 1 },
+	hover = { 0.135, 0.150, 0.190, 1 },
+	well = { 0.040, 0.044, 0.056, 1 },
+	border = { 0.190, 0.205, 0.250, 1 },
+	borderSoft = { 0.130, 0.140, 0.170, 1 },
+	accent = { 0.424, 0.714, 1.000, 1 },
+	text = { 0.920, 0.930, 0.950, 1 },
+	muted = { 0.560, 0.590, 0.650, 1 },
+	faint = { 0.380, 0.400, 0.450, 1 },
+	good = { 0.330, 0.850, 0.470, 1 },
+	bad = { 0.950, 0.360, 0.310, 1 },
+	warn = { 0.980, 0.780, 0.300, 1 },
+	disenchant = { 0.720, 0.500, 1.000, 1 },
+}
+UI.ACCENT_HEX = "|cff6cb6ff"
+UI.MUTED_HEX = "|cff8f97a6"
+
+-- Each response keeps one colour everywhere: buttons, the council table,
+-- history and the raider's own pick.
+UI.RESPONSE_COLORS = {
+	BIS = { 1.000, 0.560, 0.160 },
+	UPGRADE = { 0.330, 0.850, 0.470 },
+	OFFSPEC = { 0.420, 0.660, 1.000 },
+	PASS = { 0.560, 0.590, 0.650 },
+}
+
+function UI:Color(name)
+	local color = self.C[name] or self.C.text
+	return color[1], color[2], color[3], color[4] or 1
+end
+
+function UI:ResponseColor(id)
+	local color = id and self.RESPONSE_COLORS[id]
+	if not color then
+		return self:Color("text")
+	end
+	return color[1], color[2], color[3], 1
+end
+
+local function hex(red, green, blue)
+	return string.format("|cff%02x%02x%02x", math.floor(red * 255 + 0.5), math.floor(green * 255 + 0.5), math.floor(blue * 255 + 0.5))
+end
+UI.Hex = function(_, red, green, blue)
+	return hex(red, green, blue)
+end
+
+function UI:ResponseMarkup(id)
+	if not id or id == "" then
+		return ""
+	end
+	local red, green, blue = self:ResponseColor(id)
+	return hex(red, green, blue) .. OL:ResponseText(id) .. "|r"
+end
+
+function UI:Zebra(index)
+	return (index % 2 == 0) and self.C.rowAlt or self.C.row
+end
+
+-- The item's quality colour, read from its link's own colour code.
+function UI:QualityColor(link)
+	if type(link) ~= "string" then
+		return nil
+	end
+	local red, green, blue = link:match("|c%x%x(%x%x)(%x%x)(%x%x)")
+	if not red then
+		return nil
+	end
+	return tonumber(red, 16) / 255, tonumber(green, 16) / 255, tonumber(blue, 16) / 255
+end
+
+-- Settings the windows read. They live in OL.db.settings (see Settings.lua).
+function UI:Setting(key, fallback)
+	local settings = OL.db and OL.db.settings
+	local value = settings and settings[key]
+	if value == nil then
+		return fallback
+	end
+	return value
+end
+
+-- Every OpenLoot window is scaled by this, on top of the game's UI scale.
+function UI:WindowScale()
+	local scale = tonumber(self:Setting("scale", 1)) or 1
+	if scale < 0.6 or scale > 1.6 then
+		return 1
+	end
+	return scale
+end
+
+function UI:Locked()
+	return self:Setting("locked", false) and true or false
+end
+
+-- One screen pixel, in the units an OpenLoot window is laid out in.
 function UI:Pixel()
 	if self.pixel then
 		return self.pixel
 	end
 	local _, height = GetPhysicalScreenSize()
-	local scale = UIParent:GetEffectiveScale()
+	local scale = UIParent:GetEffectiveScale() * self:WindowScale()
 	if not height or height == 0 or not scale or scale == 0 then
 		return 1
 	end
@@ -32,30 +134,42 @@ function UI:P(value)
 	return self:Snap(value)
 end
 
-function UI:FitHeight(contentHeight)
-	local edge = self:Pixel()
-	local inner = self:P(4) - edge
-	if inner < edge then
-		inner = edge
-	end
-	local title = self:P(24)
-	return self:Snap(self:Snap(title + inner) + contentHeight + inner)
+-- The inner margin between a window's edge and its content.
+function UI:Pad()
+	return self:P(self.PAD)
 end
 
-function UI:Face(widget)
+function UI:FitHeight(contentHeight)
+	local pad = self:Pad()
+	local title = self:P(self.TITLE_H)
+	return self:Snap(title + pad + contentHeight + pad)
+end
+
+function UI:Face(widget, size, flags)
 	if not widget or not widget.SetFont then
 		return widget
 	end
-	pcall(widget.SetFont, widget, self.FONT, self.FONT_SIZE, "")
+	local delta = tonumber(self:Setting("fontSize", self.FONT_SIZE)) or self.FONT_SIZE
+	delta = math.max(-2, math.min(4, delta - self.FONT_SIZE))
+	pcall(widget.SetFont, widget, self.FONT, (size or self.FONT_SIZE) + delta, flags or "")
 	if widget.SetShadowOffset then
-		pcall(widget.SetShadowOffset, widget, 0, 0)
+		pcall(widget.SetShadowOffset, widget, 1, -1)
+	end
+	if widget.SetShadowColor then
+		pcall(widget.SetShadowColor, widget, 0, 0, 0, 0.6)
 	end
 	return widget
 end
 
-function UI:Text(parent, layer, template)
+function UI:Text(parent, layer, template, size)
 	local text = parent:CreateFontString(nil, layer or "OVERLAY", template or "GameFontHighlightSmall")
-	return self:Face(text)
+	self:Face(text, size)
+	if not template or template == "GameFontHighlightSmall" or template == "GameFontHighlight" then
+		text:SetTextColor(self:Color("text"))
+	elseif template == "GameFontDisableSmall" or template == "GameFontDisable" then
+		text:SetTextColor(self:Color("muted"))
+	end
+	return text
 end
 UI.ICON_CROP = { 0.08, 0.92, 0.08, 0.92 }
 UI.UNKNOWN_ICON = "Interface\\InventoryItems\\WoWUnknownItem01"
@@ -77,8 +191,9 @@ local function missingIcon(icon)
 	return false
 end
 
-function UI:Hairline(frame, red, green, blue, alpha)
-	local px = self:Pixel()
+-- A border drawn inside the frame's edge, thickness in screen pixels.
+function UI:Hairline(frame, red, green, blue, alpha, thickness)
+	local px = self:Pixel() * (thickness or 1)
 	local lines = frame.hairline
 	if not lines then
 		lines = {}
@@ -89,11 +204,15 @@ function UI:Hairline(frame, red, green, blue, alpha)
 		end
 		frame.hairline = lines
 	end
-	local r, g, b, a = red or 0.18, green or 0.18, blue or 0.2, alpha or 1
+	local r, g, b, a = red or 0.19, green or 0.205, blue or 0.25, alpha or 1
 	for _, tex in ipairs(lines) do
 		tex:SetVertexColor(r, g, b, a)
 		tex:Show()
 	end
+	if frame.hairlineSize == px then
+		return
+	end
+	frame.hairlineSize = px
 	local top, bottom, left, right = lines[1], lines[2], lines[3], lines[4]
 	top:ClearAllPoints()
 	top:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
@@ -113,6 +232,18 @@ function UI:Hairline(frame, red, green, blue, alpha)
 	right:SetWidth(px)
 end
 
+-- Recolour a border without moving it.
+function UI:HairlineColor(frame, red, green, blue, alpha)
+	if not frame.hairline then
+		self:Hairline(frame, red, green, blue, alpha)
+		return
+	end
+	for _, tex in ipairs(frame.hairline) do
+		tex:SetVertexColor(red, green, blue, alpha or 1)
+		tex:Show()
+	end
+end
+
 function UI:ClearHairline(frame)
 	if not frame.hairline then
 		return
@@ -125,31 +256,301 @@ end
 local function paint(frame, red, green, blue, alpha)
 	frame:SetBackdrop({ bgFile = UI.WHITE })
 	frame:SetBackdropColor(red, green, blue, alpha or 1)
-	UI:Hairline(frame, 0.18, 0.18, 0.2, 1)
+	UI:Hairline(frame, UI:Color("border"))
+end
+UI.Paint = function(_, frame, red, green, blue, alpha)
+	paint(frame, red, green, blue, alpha)
 end
 
-function UI:FlatButton(parent, text, width, height)
+-- A filled strip, for separators and the coloured edge of a row.
+function UI:Strip(parent, layer, red, green, blue, alpha)
+	local tex = parent:CreateTexture(nil, layer or "ARTWORK")
+	tex:SetTexture(self.WHITE)
+	tex:SetVertexColor(red or 0, green or 0, blue or 0, alpha or 1)
+	return tex
+end
+
+function UI:Separator(parent, red, green, blue, alpha)
+	local line = self:Strip(parent, "ARTWORK", red or self.C.borderSoft[1], green or self.C.borderSoft[2], blue or self.C.borderSoft[3], alpha or 1)
+	line:SetHeight(self:Pixel())
+	return line
+end
+
+-- Buttons ------------------------------------------------------------------
+
+local LOOKS = {
+	neutral = {
+		bg = { 0.135, 0.145, 0.175, 1 }, hot = { 0.180, 0.198, 0.240, 1 },
+		edge = { 0.220, 0.235, 0.285, 1 }, hotEdge = { 0.360, 0.500, 0.700, 1 },
+		text = { 0.900, 0.910, 0.940 },
+	},
+	primary = {
+		bg = { 0.120, 0.290, 0.490, 1 }, hot = { 0.160, 0.370, 0.610, 1 },
+		edge = { 0.250, 0.490, 0.790, 1 }, hotEdge = { 0.450, 0.720, 1.000, 1 },
+		text = { 1, 1, 1 },
+	},
+	success = {
+		bg = { 0.105, 0.310, 0.185, 1 }, hot = { 0.135, 0.395, 0.235, 1 },
+		edge = { 0.215, 0.540, 0.335, 1 }, hotEdge = { 0.350, 0.800, 0.500, 1 },
+		text = { 1, 1, 1 },
+	},
+	danger = {
+		bg = { 0.340, 0.115, 0.115, 1 }, hot = { 0.460, 0.150, 0.150, 1 },
+		edge = { 0.600, 0.235, 0.215, 1 }, hotEdge = { 0.900, 0.360, 0.320, 1 },
+		text = { 1, 0.920, 0.920 },
+	},
+	ghost = {
+		bg = { 0, 0, 0, 0 }, hot = { 0.180, 0.198, 0.240, 1 },
+		edge = { 0, 0, 0, 0 }, hotEdge = { 0.220, 0.235, 0.285, 1 },
+		text = { 0.700, 0.730, 0.800 }, hotText = { 1, 1, 1 },
+	},
+	close = {
+		bg = { 0, 0, 0, 0 }, hot = { 0.620, 0.180, 0.160, 1 },
+		edge = { 0, 0, 0, 0 }, hotEdge = { 0.800, 0.280, 0.240, 1 },
+		text = { 0.700, 0.730, 0.800 }, hotText = { 1, 1, 1 },
+	},
+}
+local DISABLED = { bg = { 0.100, 0.106, 0.126, 1 }, edge = { 0.150, 0.160, 0.190, 1 }, text = { 0.400, 0.420, 0.460 } }
+
+-- A button in one colour, such as a response: dark fill, coloured text, and a
+-- coloured edge on hover.
+local function tintLook(red, green, blue)
+	return {
+		bg = { 0.050 + red * 0.13, 0.055 + green * 0.13, 0.068 + blue * 0.13, 1 },
+		hot = { 0.040 + red * 0.28, 0.045 + green * 0.28, 0.055 + blue * 0.28, 1 },
+		edge = { red * 0.42, green * 0.42, blue * 0.42, 1 },
+		hotEdge = { red, green, blue, 1 },
+		text = { 0.30 + red * 0.70, 0.30 + green * 0.70, 0.30 + blue * 0.70 },
+		hotText = { 1, 1, 1 },
+	}
+end
+
+local function paintButton(button)
+	local look = button.look or LOOKS.neutral
+	if button.active then
+		look = button.activeLook or LOOKS.primary
+	end
+	local bg, edge, text
+	if not button:IsEnabled() then
+		bg, edge, text = DISABLED.bg, DISABLED.edge, DISABLED.text
+	elseif button.hot then
+		bg, edge, text = look.hot, look.hotEdge, look.hotText or look.text
+	else
+		bg, edge, text = look.bg, look.edge, look.text
+	end
+	button:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1)
+	UI:HairlineColor(button, edge[1], edge[2], edge[3], edge[4] or 1)
+	local label = button:GetFontString()
+	if label then
+		label:SetTextColor(text[1], text[2], text[3])
+	end
+end
+
+local function buttonEnter(button)
+	button.hot = true
+	paintButton(button)
+	if button.tipTitle then
+		GameTooltip:SetOwner(button, "ANCHOR_TOP")
+		GameTooltip:AddLine(button.tipTitle, 1, 1, 1)
+		if button.tipBody then
+			GameTooltip:AddLine(button.tipBody, 0.75, 0.78, 0.84, true)
+		end
+		GameTooltip:Show()
+	end
+end
+
+local function buttonLeave(button)
+	button.hot = false
+	paintButton(button)
+	if button.tipTitle and GameTooltip:IsOwned(button) then
+		GameTooltip:Hide()
+	end
+end
+
+-- kind: neutral (default), primary, success, danger, ghost or close. Hover
+-- and tooltip scripts are hooked, so callers add their own with HookScript.
+function UI:FlatButton(parent, text, width, height, kind)
 	local button = CreateFrame("Button", nil, parent, "BackdropTemplate")
-	button:SetSize(self:P(width or 64), self:P(height or 18))
-	paint(button, 0.16, 0.16, 0.18, 1)
+	button:SetSize(self:P(width or 64), self:P(height or 20))
+	button:SetBackdrop({ bgFile = UI.WHITE })
+	self:Hairline(button, self:Color("border"))
 	local label = self:Text(button, "OVERLAY", "GameFontHighlightSmall")
-	label:SetPoint("CENTER")
+	label:SetPoint("CENTER", 0, 0)
+	label:SetWordWrap(false)
 	button:SetFontString(label)
 	button:SetText(text or "")
-	button:SetScript("OnEnter", function(self)
-		if self:IsEnabled() then
-			self:SetBackdropColor(0.24, 0.24, 0.27, 1)
+	button.look = LOOKS[kind or "neutral"] or LOOKS.neutral
+	button:SetScript("OnEnter", buttonEnter)
+	button:SetScript("OnLeave", buttonLeave)
+	button:SetScript("OnEnable", paintButton)
+	button:SetScript("OnDisable", paintButton)
+	function button:SetKind(nextKind, red, green, blue)
+		if nextKind == "tint" then
+			self.look = tintLook(red or 1, green or 1, blue or 1)
+		else
+			self.look = LOOKS[nextKind or "neutral"] or LOOKS.neutral
+		end
+		paintButton(self)
+	end
+	-- A toggle that is on wears the primary look.
+	function button:SetActive(on)
+		self.active = on and true or false
+		paintButton(self)
+	end
+	function button:SetTip(title, body)
+		self.tipTitle = title
+		self.tipBody = body
+	end
+	-- Older callers pick a plain fill colour.
+	function button:SetBaseColor(red, green, blue, alpha)
+		local base = { red, green, blue, alpha or 1 }
+		self.look = {
+			bg = base,
+			hot = { math.min(1, red + 0.06), math.min(1, green + 0.06), math.min(1, blue + 0.07), alpha or 1 },
+			edge = LOOKS.neutral.edge,
+			hotEdge = LOOKS.neutral.hotEdge,
+			text = LOOKS.neutral.text,
+		}
+		paintButton(self)
+	end
+	paintButton(button)
+	return button
+end
+
+-- A small rounded-looking label with a coloured fill, for states such as a
+-- response or "Awarded".
+function UI:Pill(parent, height)
+	local pill = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+	pill:SetHeight(self:P(height or 18))
+	pill:SetBackdrop({ bgFile = UI.WHITE })
+	pill.text = self:Text(pill, "OVERLAY", "GameFontHighlightSmall")
+	pill.text:SetPoint("CENTER", 0, 0)
+	pill.text:SetWordWrap(false)
+	function pill:Set(text, red, green, blue)
+		red, green, blue = red or 0.7, green or 0.7, blue or 0.7
+		self:SetBackdropColor(0.040 + red * 0.16, 0.045 + green * 0.16, 0.055 + blue * 0.16, 1)
+		UI:HairlineColor(self, red * 0.55, green * 0.55, blue * 0.55, 1)
+		self.text:SetText(text or "")
+		self.text:SetTextColor(0.35 + red * 0.65, 0.35 + green * 0.65, 0.35 + blue * 0.65)
+		self:SetWidth(UI:Snap((self.text:GetStringWidth() or 0) + UI:P(14)))
+	end
+	return pill
+end
+
+-- A one-line input in the window's style: dark well, accent edge while typing,
+-- and a grey hint while empty.
+function UI:EditBox(parent, hint, maxLetters)
+	local holder = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+	holder:SetHeight(self:P(20))
+	holder:SetBackdrop({ bgFile = UI.WHITE })
+	holder:SetBackdropColor(self:Color("well"))
+	self:Hairline(holder, self:Color("border"))
+	local box = CreateFrame("EditBox", nil, holder)
+	local inset = self:Pixel()
+	box:SetPoint("TOPLEFT", inset, -inset)
+	box:SetPoint("BOTTOMRIGHT", -inset, inset)
+	box:SetAutoFocus(false)
+	box:SetFontObject(GameFontHighlightSmall)
+	self:Face(box)
+	box:SetTextColor(self:Color("text"))
+	box:SetMaxLetters(maxLetters or 80)
+	box:SetTextInsets(self:P(5), self:P(5), 0, 0)
+	local hintText = self:Text(holder, "OVERLAY", "GameFontDisableSmall")
+	hintText:SetPoint("LEFT", self:P(6), 0)
+	hintText:SetPoint("RIGHT", -self:P(6), 0)
+	hintText:SetJustifyH("LEFT")
+	hintText:SetWordWrap(false)
+	hintText:SetText(hint or "")
+	hintText:SetTextColor(self:Color("faint"))
+	local function syncHint()
+		hintText:SetShown(not box:HasFocus() and (box:GetText() or "") == "" and box:IsEnabled())
+	end
+	box:HookScript("OnEditFocusGained", function()
+		UI:HairlineColor(holder, UI:Color("accent"))
+		syncHint()
+	end)
+	box:HookScript("OnEditFocusLost", function()
+		UI:HairlineColor(holder, UI:Color("border"))
+		syncHint()
+	end)
+	box:HookScript("OnTextChanged", syncHint)
+	box:SetScript("OnEscapePressed", function(self)
+		self:ClearFocus()
+	end)
+	holder.box = box
+	holder.SyncHint = syncHint
+	function holder:SetEnabled(on)
+		box:SetEnabled(on)
+		self:SetAlpha(on and 1 or 0.5)
+		syncHint()
+	end
+	syncHint()
+	return holder
+end
+
+-- A centred grey line for a list with nothing in it.
+function UI:EmptyText(parent, text)
+	local label = self:Text(parent, "OVERLAY", "GameFontDisable", 13)
+	label:SetPoint("TOP", 0, -self:P(28))
+	label:SetWidth(self:P(260))
+	label:SetJustifyH("CENTER")
+	label:SetWordWrap(true)
+	label:SetText(text or "")
+	label:Hide()
+	return label
+end
+
+-- A checkbox: a small box that fills blue when on, and its label. The whole
+-- line is clickable. onChange gets the new state.
+function UI:Check(parent, text, onChange)
+	local check = CreateFrame("Button", nil, parent)
+	check:SetHeight(self:P(20))
+	local box = CreateFrame("Frame", nil, check, "BackdropTemplate")
+	box:SetSize(self:P(14), self:P(14))
+	box:SetPoint("LEFT", 0, 0)
+	box:SetBackdrop({ bgFile = UI.WHITE })
+	box:SetBackdropColor(self:Color("well"))
+	self:Hairline(box, self:Color("border"))
+	local fill = self:Strip(box, "ARTWORK", self:Color("accent"))
+	fill:SetPoint("TOPLEFT", self:P(3), -self:P(3))
+	fill:SetPoint("BOTTOMRIGHT", -self:P(3), self:P(3))
+	fill:Hide()
+	local label = self:Text(check, "OVERLAY", "GameFontHighlightSmall")
+	label:SetPoint("LEFT", box, "RIGHT", self:P(8), 0)
+	label:SetPoint("RIGHT", 0, 0)
+	label:SetJustifyH("LEFT")
+	label:SetWordWrap(false)
+	label:SetText(text or "")
+	check.label = label
+	function check:SetChecked(on)
+		self.checked = on and true or false
+		fill:SetShown(self.checked)
+	end
+	function check:GetChecked()
+		return self.checked
+	end
+	check:SetScript("OnClick", function(self)
+		self:SetChecked(not self.checked)
+		if onChange then
+			onChange(self.checked)
 		end
 	end)
-	button:SetScript("OnLeave", function(self)
-		local color = self.baseColor or { 0.16, 0.16, 0.18, 1 }
-		self:SetBackdropColor(color[1], color[2], color[3], color[4])
+	check:SetScript("OnEnter", function(self)
+		UI:HairlineColor(box, UI:Color("accent"))
+		if self.tipBody then
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(text, 1, 1, 1)
+			GameTooltip:AddLine(self.tipBody, 0.75, 0.78, 0.84, true)
+			GameTooltip:Show()
+		end
 	end)
-	function button:SetBaseColor(red, green, blue, alpha)
-		self.baseColor = { red, green, blue, alpha or 1 }
-		self:SetBackdropColor(red, green, blue, alpha or 1)
-	end
-	return button
+	check:SetScript("OnLeave", function(self)
+		UI:HairlineColor(box, UI:Color("border"))
+		if self.tipBody and GameTooltip:IsOwned(self) then
+			GameTooltip:Hide()
+		end
+	end)
+	return check
 end
 
 function UI:Icon(parent, size)
@@ -167,6 +568,15 @@ function UI:Icon(parent, size)
 	function holder:ApplyCrop()
 		local crop = self.crop or UI.ICON_CROP
 		texture:SetTexCoord(crop[1], crop[2], crop[3], crop[4])
+	end
+	-- A border in the item's quality colour, or plain when there is none.
+	function holder:SetQuality(link, thickness)
+		local red, green, blue = UI:QualityColor(link)
+		if red then
+			UI:Hairline(self, red, green, blue, 0.9, thickness or 1)
+		else
+			UI:Hairline(self, UI.C.border[1], UI.C.border[2], UI.C.border[3], 1, thickness or 1)
+		end
 	end
 	function holder:SetIcon(icon)
 		if icon ~= nil and icon == self.icon then
@@ -218,16 +628,16 @@ function UI:CreateScroll(parent)
 end
 
 -- A thin bar on the right of a scroll area, in the window's flat style: a
--- dark track and a grey thumb that lightens on hover and while dragged. Drag
+-- dark track and a grey thumb that turns blue on hover and while dragged. Drag
 -- the thumb, click the track to page, or use the wheel. It shows only when
 -- the rows do not fit; then the rows narrow to make room. A list that adds
 -- empty space below its last row (so that row can scroll to the top) sets
 -- scroll.realHeight to the rows' own height, so a list that fits shows no bar.
-local BAR_WIDTH = 6
+local BAR_WIDTH = 5
 local BAR_GAP = 4
 local THUMB_MIN = 18
-local THUMB_IDLE = { 0.3, 0.3, 0.33, 1 }
-local THUMB_HOT = { 0.5, 0.5, 0.54, 1 }
+local THUMB_IDLE = { 0.260, 0.280, 0.340, 1 }
+local THUMB_HOT = { 0.424, 0.714, 1.000, 1 }
 
 function UI:AddScrollBar(scroll)
 	local child = scroll.content
@@ -239,7 +649,7 @@ function UI:AddScrollBar(scroll)
 	local track = bar:CreateTexture(nil, "BACKGROUND")
 	track:SetAllPoints()
 	track:SetTexture(self.WHITE)
-	track:SetVertexColor(0.07, 0.07, 0.08, 1)
+	track:SetVertexColor(self:Color("well"))
 	local thumb = CreateFrame("Button", nil, bar)
 	thumb:SetWidth(self:P(BAR_WIDTH))
 	thumb:SetFrameLevel(bar:GetFrameLevel() + 1)
@@ -339,14 +749,24 @@ end
 
 local titleOrder = 0
 
+-- UIParent's top-left corner in the window's own (scaled) units.
+local function parentCorner(frame)
+	local parentLeft = UIParent:GetLeft() or 0
+	local parentTop = UIParent:GetTop()
+	if not parentTop then
+		return nil, nil
+	end
+	local ratio = UIParent:GetEffectiveScale() / (frame:GetEffectiveScale() or 1)
+	return parentLeft * ratio, parentTop * ratio
+end
+
 local function rememberPlace(frame)
 	if not OL.db or not frame.placeKey then
 		return
 	end
 	local left = frame:GetLeft()
 	local top = frame:GetTop()
-	local parentLeft = UIParent:GetLeft() or 0
-	local parentTop = UIParent:GetTop()
+	local parentLeft, parentTop = parentCorner(frame)
 	if not left or not top or not parentTop then
 		return
 	end
@@ -364,8 +784,7 @@ end
 local function pinTop(frame)
 	local left = frame:GetLeft()
 	local top = frame:GetTop()
-	local parentLeft = UIParent:GetLeft() or 0
-	local parentTop = UIParent:GetTop()
+	local parentLeft, parentTop = parentCorner(frame)
 	if not left or not top or not parentTop then
 		return
 	end
@@ -412,6 +831,7 @@ local function raiseWindow(frame)
 		widget:SetFrameStrata(strata)
 		widget:SetFrameLevel(level + offset)
 	end
+	lift(frame.shadow, -1)
 	lift(frame.titleBar, 2)
 	lift(frame.closeButton, 4)
 	lift(frame.alphaSlider, 4)
@@ -421,24 +841,72 @@ local function raiseWindow(frame)
 	end
 end
 
+-- The resize grip sits in every window's bottom-right corner, faint until
+-- hovered. Locked windows have none.
 function UI:SyncGrip(frame)
 	if not frame or not frame.grip then
 		return
 	end
-	frame.grip:SetShown(self.resizeMode and frame:IsShown() and not frame.collapsed)
+	frame.grip:SetShown(frame:IsShown() and not frame.collapsed and not frame.noGrip and not self:Locked())
 end
 
-function UI:ToggleResize()
-	self.resizeMode = not self.resizeMode
+function UI:SyncAllGrips()
 	for _, frame in ipairs(self.windows or {}) do
 		self:SyncGrip(frame)
 	end
-	if self.resizeMode then
-		OL:Print("Resize handles on.")
+end
+
+-- /ol resize from older versions: the grips are always there now.
+function UI:ToggleResize()
+	if self:Locked() then
+		OL:Print("Windows are locked. Unlock them in /ol config to move or resize them.")
 	else
-		OL:Print("Resize handles off.")
+		OL:Print("Drag the bottom-right corner of any OpenLoot window to resize it.")
 	end
 end
+
+local function scaleChrome(frame, scale)
+	for _, widget in ipairs({ frame, frame.shadow, frame.titleBar, frame.closeButton, frame.alphaSlider }) do
+		if widget then
+			widget:SetScale(scale)
+		end
+	end
+end
+
+-- A new window scale for every window, keeping each one's top-left corner
+-- where it is on screen. Lines stay sharpest after a /reload.
+function UI:ApplyScale()
+	local scale = self:WindowScale()
+	self.pixel = nil
+	for _, frame in ipairs(self.windows or {}) do
+		local before = frame:GetEffectiveScale()
+		local left, top = frame:GetLeft(), frame:GetTop()
+		scaleChrome(frame, scale)
+		if left and top then
+			local ratio = before / frame:GetEffectiveScale()
+			local parentLeft, parentTop = parentCorner(frame)
+			frame:ClearAllPoints()
+			frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", UI:Snap(left * ratio - parentLeft), UI:Snap(top * ratio - parentTop))
+			rememberPlace(frame)
+		end
+	end
+end
+
+-- "OpenLoot Council" reads as the accent-blue name and a lighter part after.
+function UI:TitleMarkup(title)
+	title = tostring(title or "")
+	local rest = title:match("^OpenLoot%s+(.+)$")
+	if rest then
+		return self.ACCENT_HEX .. "OpenLoot|r  |cffd6dbe4" .. rest .. "|r"
+	end
+	if title == "OpenLoot" then
+		return self.ACCENT_HEX .. "OpenLoot|r"
+	end
+	return title
+end
+
+-- A soft shadow around a window: a few dark rings, widest and faintest last.
+local SHADOW = { { 1, 0.34 }, { 3, 0.16 }, { 6, 0.08 }, { 10, 0.04 } }
 
 function UI:CreateWindow(title, width, height, placeKey)
 	local frame = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
@@ -450,9 +918,24 @@ function UI:CreateWindow(title, width, height, placeKey)
 	frame:SetFrameLevel(1)
 	frame:SetClipsChildren(true)
 	frame:EnableMouse(true)
-	paint(frame, 0.07, 0.07, 0.08, 1)
+	paint(frame, UI:Color("bg"))
+
+	local shadow = CreateFrame("Frame", nil, UIParent)
+	shadow:SetFrameStrata("DIALOG")
+	shadow:SetAllPoints(frame)
+	for _, ring in ipairs(SHADOW) do
+		local spread = UI:P(ring[1])
+		local tex = shadow:CreateTexture(nil, "BACKGROUND")
+		tex:SetTexture(UI.WHITE)
+		tex:SetVertexColor(0, 0, 0, ring[2])
+		tex:SetPoint("TOPLEFT", frame, "TOPLEFT", -spread, spread)
+		tex:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", spread, -spread - UI:P(1))
+	end
+	shadow:Hide()
+	frame.shadow = shadow
+
 	local function chrome(self, shown)
-		for _, widget in ipairs({ self.titleBar, self.closeButton, self.alphaSlider }) do
+		for _, widget in ipairs({ self.shadow, self.titleBar, self.closeButton, self.alphaSlider }) do
 			if widget then
 				widget:SetShown(shown)
 			end
@@ -479,8 +962,8 @@ function UI:CreateWindow(title, width, height, placeKey)
 	titleBar:SetFrameLevel(200)
 	titleBar:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
 	titleBar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
-	titleBar:SetHeight(UI:P(24))
-	paint(titleBar, 0.12, 0.12, 0.14, 1)
+	titleBar:SetHeight(UI:P(UI.TITLE_H))
+	paint(titleBar, UI:Color("title"))
 	titleBar:Hide()
 	titleBar:RegisterForDrag("LeftButton")
 	titleBar:SetScript("OnMouseDown", function(self, button)
@@ -513,7 +996,7 @@ function UI:CreateWindow(title, width, height, placeKey)
 			return
 		end
 		local x, y = GetCursorPosition()
-		if self.downX and (math.abs(x - self.downX) > 4 or math.abs(y - self.downY) > 4) then
+		if self.downX and not UI:Locked() and (math.abs(x - self.downX) > 4 or math.abs(y - self.downY) > 4) then
 			self.moved = true
 			frame:StartMoving()
 		end
@@ -543,15 +1026,26 @@ function UI:CreateWindow(title, width, height, placeKey)
 		end
 	end)
 
-	local titleText = self:Text(titleBar, "OVERLAY", "GameFontHighlightSmall")
-	titleText:SetPoint("LEFT", UI:P(4), 0)
-	titleText:SetText(title)
-	frame.titleText = titleText
+	-- A thin accent line under the title, so the bar reads as a header.
+	local underline = UI:Strip(titleBar, "OVERLAY", UI.C.accent[1], UI.C.accent[2], UI.C.accent[3], 0.35)
+	underline:SetPoint("BOTTOMLEFT", 0, 0)
+	underline:SetPoint("BOTTOMRIGHT", 0, 0)
+	underline:SetHeight(UI:Pixel())
 
-	local close = self:FlatButton(UIParent, "X", 16, 16)
+	local titleText = self:Text(titleBar, "OVERLAY", "GameFontHighlightSmall", 13)
+	titleText:SetPoint("LEFT", UI:P(9), 0)
+	titleText:SetText(self:TitleMarkup(title))
+	frame.titleText = titleText
+	function frame:SetTitle(text)
+		titleText:SetText(UI:TitleMarkup(text))
+	end
+
+	local close = self:FlatButton(UIParent, "\195\151", 22, 18, "close")
+	self:Face(close:GetFontString(), 16)
 	close:SetFrameStrata("DIALOG")
 	close:SetFrameLevel(titleBar:GetFrameLevel() + 2)
 	close:SetPoint("RIGHT", titleBar, "RIGHT", -UI:P(4), 0)
+	close:SetTip("Close")
 	close:Hide()
 	frame.closeButton = close
 	close:SetScript("OnClick", function()
@@ -561,26 +1055,40 @@ function UI:CreateWindow(title, width, height, placeKey)
 		frame:Hide()
 	end)
 
+	-- Opacity: a thin track with a small thumb that lights up on hover.
 	local slider = CreateFrame("Slider", nil, UIParent)
 	slider:SetFrameStrata("DIALOG")
 	slider:SetFrameLevel(titleBar:GetFrameLevel() + 3)
-	slider:SetSize(UI:P(52), UI:P(10))
-	slider:SetPoint("RIGHT", close, "LEFT", -UI:P(6), 0)
+	slider:SetSize(UI:P(48), UI:P(12))
+	slider:SetPoint("RIGHT", close, "LEFT", -UI:P(8), 0)
 	slider:SetOrientation("HORIZONTAL")
 	slider:SetMinMaxValues(0.45, 1)
 	slider:SetValueStep(0.05)
+	slider:EnableMouse(true)
 	if slider.SetObeyStepOnDrag then
 		slider:SetObeyStepOnDrag(true)
 	end
 	local track = slider:CreateTexture(nil, "BACKGROUND")
-	track:SetAllPoints()
+	track:SetPoint("LEFT", 0, 0)
+	track:SetPoint("RIGHT", 0, 0)
+	track:SetHeight(UI:P(2))
 	track:SetTexture(UI.WHITE)
-	track:SetVertexColor(0.07, 0.07, 0.08, 1)
+	track:SetVertexColor(UI:Color("border"))
 	local thumb = slider:CreateTexture(nil, "OVERLAY")
 	thumb:SetTexture(UI.WHITE)
-	thumb:SetVertexColor(0.82, 0.82, 0.86, 1)
+	thumb:SetVertexColor(UI:Color("muted"))
 	slider:SetThumbTexture(thumb)
-	thumb:SetSize(UI:P(8), UI:P(10))
+	thumb:SetSize(UI:P(6), UI:P(12))
+	slider:SetScript("OnEnter", function(self)
+		thumb:SetVertexColor(UI:Color("accent"))
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine("Opacity", 1, 1, 1)
+		GameTooltip:Show()
+	end)
+	slider:SetScript("OnLeave", function()
+		thumb:SetVertexColor(UI:Color("muted"))
+		GameTooltip:Hide()
+	end)
 	slider:Hide()
 	frame.alphaSlider = slider
 	function frame:ApplyAlpha(value)
@@ -591,7 +1099,7 @@ function UI:CreateWindow(title, width, height, placeKey)
 		end
 		self.alphaValue = value
 		self:SetAlpha(value)
-		for _, widget in ipairs({ self.titleBar, self.closeButton, self.alphaSlider }) do
+		for _, widget in ipairs({ self.shadow, self.titleBar, self.closeButton, self.alphaSlider }) do
 			if widget then
 				widget:SetAlpha(value)
 			end
@@ -601,7 +1109,7 @@ function UI:CreateWindow(title, width, height, placeKey)
 		frame:ApplyAlpha(value)
 		rememberPlace(frame)
 	end)
-	titleText:SetPoint("RIGHT", slider, "LEFT", -UI:P(6), 0)
+	titleText:SetPoint("RIGHT", slider, "LEFT", -UI:P(8), 0)
 	titleText:SetJustifyH("LEFT")
 	titleText:SetWordWrap(false)
 
@@ -609,18 +1117,44 @@ function UI:CreateWindow(title, width, height, placeKey)
 	local grip = CreateFrame("Button", nil, frame)
 	grip:SetFrameStrata("DIALOG")
 	grip:SetFrameLevel(400)
-	grip:SetSize(12 * px, 10 * px)
+	grip:SetSize(14 * px, 12 * px)
 	grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -px, px)
+	local gripLines = {}
+	local function paintGrip(hot)
+		for _, tex in ipairs(gripLines) do
+			if hot then
+				tex:SetVertexColor(UI:Color("accent"))
+			else
+				tex:SetVertexColor(UI.C.muted[1], UI.C.muted[2], UI.C.muted[3], 0.35)
+			end
+		end
+	end
 	local function gripLine(length, up)
 		local tex = grip:CreateTexture(nil, "OVERLAY")
 		tex:SetTexture(UI.WHITE)
-		tex:SetVertexColor(0.55, 0.55, 0.58, 0.9)
 		tex:SetSize(length * px, px)
 		tex:SetPoint("BOTTOMRIGHT", grip, "BOTTOMRIGHT", -2 * px, up * px)
+		gripLines[#gripLines + 1] = tex
 	end
 	gripLine(9, 2)
 	gripLine(6, 4)
 	gripLine(3, 6)
+	paintGrip(false)
+	grip:SetScript("OnEnter", function(self)
+		paintGrip(true)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine("Drag to resize", 1, 1, 1)
+		GameTooltip:Show()
+	end)
+	grip:SetScript("OnLeave", function(self)
+		if not frame.sizing then
+			paintGrip(false)
+		end
+		if GameTooltip:IsOwned(self) then
+			GameTooltip:Hide()
+		end
+	end)
+	grip.Paint = paintGrip
 	grip:Hide()
 	frame.grip = grip
 	frame.minW = width * 0.6
@@ -640,6 +1174,9 @@ function UI:CreateWindow(title, width, height, placeKey)
 		target.gripSized = true
 		target.expandedHeight = target:GetHeight()
 		pinTop(target)
+		if target.grip and target.grip.Paint and not target.grip:IsMouseOver() then
+			target.grip.Paint(false)
+		end
 	end
 	grip:SetScript("OnMouseDown", function(_, button)
 		if button ~= "LeftButton" then
@@ -681,14 +1218,9 @@ function UI:CreateWindow(title, width, height, placeKey)
 	end
 
 	local content = CreateFrame("Frame", nil, frame)
-	local edge = UI:Pixel()
-	local side = UI:P(4)
-	local inner = side - edge
-	if inner < edge then
-		inner = edge
-	end
-	content:SetPoint("TOPLEFT", side, -UI:Snap(titleBar:GetHeight() + inner))
-	content:SetPoint("BOTTOMRIGHT", -side, inner)
+	local pad = UI:Pad()
+	content:SetPoint("TOPLEFT", pad, -UI:Snap(titleBar:GetHeight() + pad))
+	content:SetPoint("BOTTOMRIGHT", -pad, pad)
 	frame.content = content
 	frame.titleBar = titleBar
 
@@ -710,6 +1242,7 @@ function UI:CreateWindow(title, width, height, placeKey)
 
 	UI.windows = UI.windows or {}
 	UI.windows[#UI.windows + 1] = frame
+	scaleChrome(frame, UI:WindowScale())
 	placeWindow(frame)
 	frame:Hide()
 	return frame
@@ -719,23 +1252,26 @@ local prompt
 local promptQueue = {}
 
 -- Prompts open in the middle of the screen, sized to their text, with the
--- buttons centred under it.
-local PROMPT_WIDTH = 320
-local PROMPT_PAD = 6
-local PROMPT_BUTTON_W = 90
-local PROMPT_BUTTON_H = 20
+-- buttons centred under it. The first button is the main answer and is blue,
+-- unless a button names its own kind.
+local PROMPT_WIDTH = 340
+local PROMPT_PAD = 12
+local PROMPT_BUTTON_W = 96
+local PROMPT_BUTTON_H = 22
 
 local function showPrompt(title, body, buttons)
 	if not prompt then
 		prompt = UI:CreateWindow("OpenLoot", PROMPT_WIDTH, 96, "OpenLoot Prompt")
+		prompt.noGrip = true
 		prompt:SetFrameStrata("FULLSCREEN_DIALOG")
+		prompt.shadow:SetFrameStrata("FULLSCREEN_DIALOG")
 		prompt.titleBar:SetFrameStrata("FULLSCREEN_DIALOG")
 		prompt.closeButton:SetFrameStrata("FULLSCREEN_DIALOG")
 		if prompt.alphaSlider then
 			prompt.alphaSlider:SetFrameStrata("FULLSCREEN_DIALOG")
 		end
 		prompt:SetFrameLevel(20)
-		prompt.body = UI:Text(prompt.content, "OVERLAY", "GameFontHighlight")
+		prompt.body = UI:Text(prompt.content, "OVERLAY", "GameFontHighlight", 13)
 		prompt.body:SetPoint("TOP", prompt.content, "TOP", 0, -UI:P(PROMPT_PAD))
 		prompt.body:SetJustifyH("CENTER")
 		prompt.body:SetWordWrap(true)
@@ -759,17 +1295,16 @@ local function showPrompt(title, body, buttons)
 		end)
 	end
 	prompt.current = buttons
-	prompt.titleText:SetText(title)
-	local side = UI:P(4)
-	local contentWidth = UI:Snap(PROMPT_WIDTH) - 2 * side
+	prompt:SetTitle(title)
+	local contentWidth = UI:Snap(PROMPT_WIDTH) - 2 * UI:Pad()
 	prompt:SetWidth(UI:Snap(PROMPT_WIDTH))
 	prompt.body:SetWidth(contentWidth - 2 * UI:P(PROMPT_PAD))
 	prompt.body:SetText(body)
 	local textHeight = prompt.body:GetStringHeight() or UI:P(14)
-	prompt:SetHeight(UI:FitHeight(UI:Snap(UI:P(PROMPT_PAD) + textHeight + UI:P(10) + UI:P(PROMPT_BUTTON_H) + UI:P(PROMPT_PAD))))
+	prompt:SetHeight(UI:FitHeight(UI:Snap(UI:P(PROMPT_PAD) + textHeight + UI:P(14) + UI:P(PROMPT_BUTTON_H) + UI:P(PROMPT_PAD))))
 	prompt:ClearAllPoints()
-	prompt:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-	local gap = UI:P(6)
+	prompt:SetPoint("CENTER", UIParent, "CENTER", 0, UI:P(80))
+	local gap = UI:P(8)
 	local count = #buttons
 	local rowWidth = count * UI:P(PROMPT_BUTTON_W) + math.max(0, count - 1) * gap
 	local startX = UI:Snap((contentWidth - rowWidth) / 2)
@@ -784,6 +1319,7 @@ local function showPrompt(title, body, buttons)
 			prompt.buttons[index] = button
 		end
 		button:SetText(entry.text)
+		button:SetKind(entry.kind or ((index == 1 and count > 1) and "primary" or "neutral"))
 		button:SetScript("OnClick", function()
 			prompt.current = nil
 			if entry.onClick then
@@ -830,8 +1366,56 @@ function UI:NoteTip(owner, note)
 	GameTooltip:Show()
 end
 
+-- The item, and beside it what you wear in that slot, with the item level
+-- difference under the item.
+function UI:CompareTip(owner, link, ilvl, equipLoc)
+	if not link or link == "" then
+		return
+	end
+	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	GameTooltip:SetHyperlink(link)
+	local base, diff, first, second = OL.Items:Compare(link, ilvl, equipLoc)
+	if diff then
+		local red, green, blue = self:DiffColor(diff)
+		local text = diff == 0 and "Same item level as equipped" or (self:DiffText(diff) .. " item level vs equipped (" .. base .. ")")
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(text, red, green, blue)
+	end
+	GameTooltip:Show()
+	local anchor = GameTooltip
+	local tips = { ShoppingTooltip1, ShoppingTooltip2 }
+	local roomRight = (UIParent:GetRight() or 0) - (GameTooltip:GetRight() or 0)
+	for index, equipped in ipairs({ first, second }) do
+		local tip = tips[index]
+		if tip and equipped then
+			tip:SetOwner(GameTooltip, "ANCHOR_NONE")
+			tip:ClearAllPoints()
+			if roomRight > 2 * (GameTooltip:GetWidth() or 300) then
+				tip:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 2, 0)
+			else
+				tip:SetPoint("TOPRIGHT", anchor, "TOPLEFT", -2, 0)
+			end
+			tip:SetHyperlink(equipped)
+			tip:AddLine(" ")
+			tip:AddLine("Currently equipped", 0.6, 0.62, 0.68)
+			tip:Show()
+			anchor = tip
+			self.comparing = true
+		end
+	end
+end
+
 function UI:HideTip()
 	GameTooltip:Hide()
+	if self.comparing then
+		self.comparing = false
+		if ShoppingTooltip1 then
+			ShoppingTooltip1:Hide()
+		end
+		if ShoppingTooltip2 then
+			ShoppingTooltip2:Hide()
+		end
+	end
 end
 
 function UI:ClassColor(classFile)
@@ -844,15 +1428,15 @@ end
 
 function UI:DiffColor(diff)
 	if diff == nil then
-		return 0.6, 0.6, 0.6
+		return self:Color("faint")
 	end
 	if diff > 0 then
-		return 0.2, 0.9, 0.3
+		return self:Color("good")
 	end
 	if diff < 0 then
-		return 0.95, 0.25, 0.2
+		return self:Color("bad")
 	end
-	return 0.7, 0.7, 0.7
+	return self:Color("muted")
 end
 
 function UI:DiffText(diff)

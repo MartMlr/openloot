@@ -10,7 +10,15 @@ Copy the `openloot` folder into `Interface/AddOns`. The folder name stays `openl
 - `/ol demo` (development copies only) a simulated 30-item loot session on your client only: sample raiders answer, sample officers vote, and you can respond, award, reassign, skip and reopen. Nothing is sent or kept. `/ol demo off`, or closing the council window, ends it. Not while OpenLoot runs for a raid.
 - `/ol v` who is current, outdated, or missing the addon.
 - `/ol h` award history, latest session first, export if needed.
-- `/ol resize` show or hide the window resize handles.
+- `/ol show` show or hide the loot windows of the running session.
+- `/ol minimap` show or hide the minimap button.
+- `/ol config` settings: window size, text size, lock windows, sound and taskbar flash when a session starts, and the minimap button. Window positions are kept per window; drag a window's bottom-right corner to resize it.
+
+The minimap button: click shows or hides the loot windows, shift-click opens the history, right-click the settings, drag moves it around the minimap.
+
+In the loot window, hovering an item compares it with what you wear.
+
+In the council window, a name shows in brackets how many items that player got this session; hovering it lists them, with the last four weeks and all-time counts by response. Click a column title to sort by it, again to reverse, a third time for the default order. The history has an All sessions entry, a search by player or item, and a By player view with each player's totals.
 
 Every login, reload and zone-in to a raid asks the raid leader whether to run OpenLoot. `/ol run` asks too if it is not on yet, and starts the session on Yes. Yes makes you the runner (or keeps it on, mule and all). No turns it off for the whole raid. Closing the prompt changes nothing. The collector is the pack mule, or the raid leader when no mule is set.
 

@@ -3,6 +3,9 @@ local OL = OpenLoot
 OL.Trade = {}
 local Trade = OL.Trade
 
+local TRADE_W = 340
+local ROW_H = 36
+
 local function plainText(value)
 	if value == nil then
 		return nil
@@ -120,7 +123,7 @@ function Trade:Show()
 	end
 	self:Ensure()
 	if not self.frame.userSized then
-		self.frame:SetWidth(OL.UI:Snap(310))
+		self.frame:SetWidth(OL.UI:Snap(TRADE_W))
 	end
 	self.frame:Show()
 	self:WatchRange(true)
@@ -150,7 +153,7 @@ function Trade:Ensure()
 	if self.frame then
 		return
 	end
-	local frame = OL.UI:CreateWindow("OpenLoot Trades", 310, 200)
+	local frame = OL.UI:CreateWindow("OpenLoot Trades", TRADE_W, 200)
 	self.frame = frame
 	OL:WatchWindow(frame, "trade")
 	frame:HookScript("OnHide", function()
@@ -178,11 +181,23 @@ function Trade:InRange(name)
 	return ok and near or false
 end
 
-function Trade:WinnerColor(name)
-	if self:InRange(name) then
-		return 0.2, 0.9, 0.3
+-- In trade range: a green dot and a blue Trade button. Too far: grey.
+function Trade:PaintRow(row, name)
+	local ui = OL.UI
+	local near = self:InRange(name)
+	if near then
+		row.dot:SetVertexColor(ui:Color("good"))
+		row.range:SetText("in range")
+		row.range:SetTextColor(ui:Color("good"))
+	else
+		row.dot:SetVertexColor(ui:Color("faint"))
+		row.range:SetText("too far")
+		row.range:SetTextColor(ui:Color("faint"))
 	end
-	return OL.UI:ClassColor(self:ClassOf(name))
+	if row.near ~= near then
+		row.near = near
+		row.trade:SetKind(near and "primary" or "neutral")
+	end
 end
 
 function Trade:PaintRange()
@@ -192,7 +207,7 @@ function Trade:PaintRange()
 	for index, entry in ipairs(self.list) do
 		local row = self.rows[index]
 		if row and row:IsShown() and row.winner then
-			row.winner:SetTextColor(self:WinnerColor(entry.winner))
+			self:PaintRow(row, entry.winner)
 		end
 	end
 end
@@ -201,8 +216,8 @@ function Trade:Refresh()
 	if not self.frame or not self.frame:IsShown() then
 		return
 	end
-	local rowH = OL.UI:P(30)
-	local stride = OL.UI:Snap(rowH + 3 * OL.UI:Pixel())
+	local rowH = OL.UI:P(ROW_H)
+	local stride = OL.UI:Snap(rowH + OL.UI:P(3))
 	local y = 0
 	for index, entry in ipairs(self.list) do
 		local row = self.rows[index]
@@ -210,13 +225,17 @@ function Trade:Refresh()
 			row = self:CreateRow(self.scroll.content)
 			self.rows[index] = row
 		end
+		row:SetBackdropColor(unpack(OL.UI:Zebra(index)))
 		row.icon:SetIcon(entry.texture or select(5, C_Item.GetItemInfoInstant(entry.link)))
+		row.icon:SetQuality(entry.link)
 		row.icon:SetScript("OnEnter", function(icon)
 			OL.UI:ItemTip(icon, entry.link)
 		end)
 		row.link:SetText(entry.link or "")
-		row.winner:SetText(OL:ShortName(entry.winner or ""))
-		row.winner:SetTextColor(self:WinnerColor(entry.winner))
+		row.winner:SetText("for " .. OL:ShortName(entry.winner or ""))
+		row.winner:SetTextColor(OL.UI:ClassColor(self:ClassOf(entry.winner)))
+		self:PaintRow(row, entry.winner)
+		row.trade:SetTip("Trade " .. OL:ShortName(entry.winner or ""), "Opens a trade and puts the item in.")
 		row.trade:SetScript("OnClick", function()
 			self:Start(entry)
 		end)
@@ -244,7 +263,7 @@ function Trade:Refresh()
 		self.frame:SetHeight(height)
 		self.frame.expandedHeight = height
 		if not self.frame.userSized then
-			self.frame:SetWidth(OL.UI:Snap(310))
+			self.frame:SetWidth(OL.UI:Snap(TRADE_W))
 		end
 	end
 	if #self.list == 0 then
@@ -253,36 +272,40 @@ function Trade:Refresh()
 end
 
 function Trade:CreateRow(parent)
+	local ui = OL.UI
 	local row = CreateFrame("Frame", nil, parent, "BackdropTemplate")
-	row:SetHeight(OL.UI:P(30))
+	row:SetHeight(ui:P(ROW_H))
 	row:SetClipsChildren(true)
-	row:SetBackdrop({ bgFile = OL.UI.WHITE })
-	row:SetBackdropColor(0.1, 0.1, 0.12, 1)
-	row.icon = OL.UI:Icon(row, 22)
-	row.icon:SetPoint("LEFT", 4, 0)
+	row:SetBackdrop({ bgFile = ui.WHITE })
+	row:SetBackdropColor(ui:Color("row"))
+	row.icon = ui:Icon(row, 26)
+	row.icon:SetPoint("LEFT", ui:P(6), 0)
 	row.icon:SetScript("OnLeave", function()
 		OL.UI:HideTip()
 	end)
-	row.remove = OL.UI:FlatButton(row, "X", 18, 18)
-	row.remove:SetPoint("RIGHT", -4, 0)
-	row.remove:SetScript("OnEnter", function(button)
-		GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
-		GameTooltip:SetText("Double-click to remove")
-		GameTooltip:Show()
-	end)
-	row.remove:SetScript("OnLeave", function()
-		OL.UI:HideTip()
-	end)
-	row.trade = OL.UI:FlatButton(row, "Trade", 64, 18)
-	row.trade:SetPoint("RIGHT", row.remove, "LEFT", -4, 0)
-	row.winner = OL.UI:Text(row, "OVERLAY", "GameFontHighlightSmall")
-	row.winner:SetWidth(72)
-	row.winner:SetJustifyH("RIGHT")
-	row.winner:SetPoint("RIGHT", row.trade, "LEFT", -4, 0)
-	row.link = OL.UI:Text(row, "OVERLAY", "GameFontHighlightSmall")
-	row.link:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
-	row.link:SetPoint("RIGHT", row.winner, "LEFT", -4, 0)
+	row.remove = ui:FlatButton(row, "\195\151", 22, 22, "ghost")
+	ui:Face(row.remove:GetFontString(), 15)
+	row.remove:SetPoint("RIGHT", -ui:P(6), 0)
+	row.remove:SetTip("Remove", "Double-click to drop this item from the list.")
+	row.trade = ui:FlatButton(row, "Trade", 60, 22)
+	row.trade:SetPoint("RIGHT", row.remove, "LEFT", -ui:P(4), 0)
+	row.link = ui:Text(row, "OVERLAY", "GameFontHighlightSmall")
+	row.link:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", ui:P(8), -ui:P(1))
+	row.link:SetPoint("RIGHT", row.trade, "LEFT", -ui:P(8), 0)
 	row.link:SetJustifyH("LEFT")
+	row.link:SetWordWrap(false)
+	row.winner = ui:Text(row, "OVERLAY", "GameFontHighlightSmall", 11)
+	row.winner:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", ui:P(8), ui:P(1))
+	row.winner:SetJustifyH("LEFT")
+	row.winner:SetWordWrap(false)
+	row.dot = ui:Strip(row, "ARTWORK", ui:Color("faint"))
+	row.dot:SetSize(ui:P(5), ui:P(5))
+	row.dot:SetPoint("LEFT", row.winner, "RIGHT", ui:P(8), 0)
+	row.range = ui:Text(row, "OVERLAY", "GameFontDisableSmall", 11)
+	row.range:SetPoint("LEFT", row.dot, "RIGHT", ui:P(4), 0)
+	row.range:SetPoint("RIGHT", row.trade, "LEFT", -ui:P(8), 0)
+	row.range:SetJustifyH("LEFT")
+	row.range:SetWordWrap(false)
 	return row
 end
 

@@ -38,18 +38,58 @@ local function hideTip()
 	OL.UI:HideTip()
 end
 
+local ROW_H = 26
+local HEAD_H = 40
+local ICON_SIZE = 36
+local ICONS_PER_COLUMN = 10
+
 local COLS = {
 	{ key = "name", label = "Name", width = 150 },
 	{ key = "rank", label = "Rank", width = 108 },
-	{ key = "officerNote", label = "Note", width = 72 },
+	{ key = "officerNote", label = "Officer note", width = 72 },
 	{ key = "response", label = "Response", width = 72 },
 	{ key = "playerNote", label = "", width = 22 },
-	{ key = "slotIlvl", label = "ilvl", width = 40 },
-	{ key = "diff", label = "Diff", width = 40 },
-	{ key = "s1", label = "s1", width = 24 },
-	{ key = "s2", label = "s2", width = 24 },
+	{ key = "slotIlvl", label = "iLvl", width = 40 },
+	{ key = "diff", label = "+/-", width = 40 },
+	{ key = "s1", label = "Gear", width = 24 },
+	{ key = "s2", label = "", width = 24 },
 	{ key = "votes", label = "Votes", width = 44 },
 }
+
+-- Columns a click on the header sorts by. Numbers sort highest first; an
+-- empty value always goes last. Response is the default order (BIS first,
+-- passes last, mains before clones), so clicking it goes back to that.
+local SORTS = {
+	name = { get = function(entry) return entry.lower end },
+	rank = { get = function(entry) return entry.rankIndex end },
+	officerNote = { get = function(entry) return entry.group end },
+	slotIlvl = { get = function(entry) return entry.ilvl end, desc = true },
+	diff = { get = function(entry) return entry.diff end, desc = true },
+	votes = { get = function(entry) return entry.votes end, desc = true },
+}
+
+local UP_ARROW = " \226\134\145"
+local DOWN_ARROW = " \226\134\147"
+
+local function sorter(key, desc)
+	local get = SORTS[key].get
+	return function(a, b)
+		local x, y = get(a), get(b)
+		if x == nil and y ~= nil then
+			return false
+		end
+		if y == nil and x ~= nil then
+			return true
+		end
+		if x ~= nil and x ~= y then
+			if desc then
+				return x > y
+			end
+			return x < y
+		end
+		return byRank(a, b)
+	end
+end
 
 local function walkCols(apply)
 	local x = 0
@@ -64,8 +104,9 @@ end
 -- The width the window needs: the icon column, then a row of every column
 -- and, after a small gap, the hovered row's Vote and Award buttons, plus
 -- room for the scroll bar. No more, so the buttons sit next to Votes.
-local ACTIONS = 118
+local ACTIONS = 132
 local SCROLL_ROOM = 10
+local PANE_GAP = 8
 
 function Frame:WantWidth(iconWidth)
 	local columnsEnd = 0
@@ -74,16 +115,22 @@ function Frame:WantWidth(iconWidth)
 	end)
 	local ui = OL.UI
 	local row = columnsEnd + ui:P(12) + ui:P(ACTIONS) + ui:P(4)
-	return ui:Snap(iconWidth + ui:P(4) + row + ui:P(SCROLL_ROOM) + 2 * ui:P(4))
+	return ui:Snap(iconWidth + ui:P(PANE_GAP) + row + ui:P(SCROLL_ROOM) + 2 * ui:Pad())
+end
+
+local function iconStep()
+	return OL.UI:Snap(OL.UI:P(ICON_SIZE) + 3 * OL.UI:Pixel())
 end
 
 function Frame:Ensure()
 	if self.frame then
 		return
 	end
-	local frame = OL.UI:CreateWindow("OpenLoot Council", 790, 430)
+	local ui = OL.UI
+	local frame = ui:CreateWindow("OpenLoot Council", 800, 430)
 	if not frame.gripSized then
-		local height = OL.UI:Snap(OL.UI:P(430) - 7 * OL.UI:Pixel())
+		-- Tall enough for one full column of item icons.
+		local height = ui:FitHeight(ICONS_PER_COLUMN * iconStep() - 3 * ui:Pixel())
 		frame:SetHeight(height)
 		frame.expandedHeight = height
 	end
@@ -96,13 +143,6 @@ function Frame:Ensure()
 			OL.Session:End()
 		end
 	end
-	local edge = OL.UI:Pixel()
-	local side = OL.UI:P(4)
-	local inner = side - edge
-	if inner < edge then
-		inner = edge
-	end
-	frame.content:SetPoint("BOTTOMRIGHT", -side, inner + edge)
 	self.frame = frame
 	OL:WatchWindow(frame, "council")
 	self.selected = 1
@@ -116,13 +156,25 @@ function Frame:Ensure()
 	self.iconPane:SetFrameLevel(frame:GetFrameLevel() + 20)
 
 	self.main = CreateFrame("Frame", nil, frame.content)
-	self.main:SetPoint("TOPLEFT", self.iconPane, "TOPRIGHT", 4, 0)
+	self.main:SetPoint("TOPLEFT", self.iconPane, "TOPRIGHT", ui:P(PANE_GAP), 0)
 	self.main:SetPoint("BOTTOMRIGHT", 0, 0)
 
-	self.disenchant = OL.UI:FlatButton(self.main, "Disenchant", 96, 18)
-	self.disenchant:SetPoint("TOPRIGHT", 0, 0)
-	self.skip = OL.UI:FlatButton(self.main, "Skip", 52, 18)
-	self.skip:SetPoint("TOPRIGHT", self.disenchant, "TOPLEFT", -4, 0)
+	-- The selected item: icon, name, details, and what can be done with it.
+	self.itemIcon = ui:Icon(self.main, 34)
+	self.itemIcon:SetPoint("TOPLEFT", 0, -ui:P(2))
+	self.itemIcon:EnableMouse(true)
+	self.itemIcon:SetScript("OnEnter", function(icon)
+		OL.UI:ItemTip(icon, icon.link)
+	end)
+	self.itemIcon:SetScript("OnLeave", hideTip)
+
+	self.disenchant = ui:FlatButton(self.main, "Disenchant", 86, 22)
+	self.disenchant:SetKind("tint", ui:Color("disenchant"))
+	self.disenchant:SetPoint("TOPRIGHT", 0, -ui:P(8))
+	self.disenchant:SetTip("Disenchant", "Nobody gets it: it goes to the enchanter.")
+	self.skip = ui:FlatButton(self.main, "Skip", 56, 22)
+	self.skip:SetPoint("RIGHT", self.disenchant, "LEFT", -ui:P(6), 0)
+	self.skip:SetTip("Skip", "Close this item without awarding it.")
 	self.skip:SetScript("OnClick", function()
 		OL.Session:Close(self.selected, "skip")
 	end)
@@ -130,36 +182,70 @@ function Frame:Ensure()
 		OL.Session:Close(self.selected, "disenchant")
 	end)
 	-- A settled item: put it back up for a new award, skip or disenchant.
-	self.reopen = OL.UI:FlatButton(self.main, "Reopen", 70, 18)
-	self.reopen:SetPoint("TOPRIGHT", 0, 0)
+	self.reopen = ui:FlatButton(self.main, "Reopen", 70, 22)
+	self.reopen:SetPoint("TOPRIGHT", 0, -ui:P(8))
+	self.reopen:SetTip("Reopen", "Put this item back up for a new decision.")
 	self.reopen:SetScript("OnClick", function()
 		OL.Session:ReopenItem(self.selected)
 	end)
-	self.itemText = OL.UI:Text(self.main, "OVERLAY", "GameFontHighlight")
-	self.itemText:SetPoint("TOPLEFT", 2 * OL.UI:Pixel(), 0)
-	self.itemText:SetPoint("TOPRIGHT", self.skip, "TOPLEFT", -4, 0)
+	self.status = ui:Pill(self.main, 22)
+	self.status:SetPoint("RIGHT", self.reopen, "LEFT", -ui:P(6), 0)
+	self.status:Hide()
+
+	self.itemText = ui:Text(self.main, "OVERLAY", "GameFontHighlight", 14)
 	self.itemText:SetJustifyH("LEFT")
 	self.itemText:SetWordWrap(false)
-	self.itemIlvl = OL.UI:Text(self.main, "OVERLAY", "GameFontHighlightSmall")
-	self.itemIlvl:SetPoint("TOPLEFT", 2 * OL.UI:Pixel(), -22)
-	self.itemIlvl:SetPoint("TOPRIGHT", 0, -22)
+	self.itemIlvl = ui:Text(self.main, "OVERLAY", "GameFontDisableSmall")
+	self.itemIlvl:SetPoint("TOPLEFT", self.itemIcon, "TOPRIGHT", ui:P(10), -ui:P(21))
+	self.itemIlvl:SetPoint("RIGHT", self.main, "RIGHT", 0, 0)
 	self.itemIlvl:SetJustifyH("LEFT")
 	self.itemIlvl:SetWordWrap(false)
 
+	-- Column titles, with a line under them.
 	self.header = CreateFrame("Frame", nil, self.main)
-	self.header:SetPoint("TOPLEFT", 0, -OL.UI:P(38))
-	self.header:SetPoint("TOPRIGHT", 0, -OL.UI:P(38))
-	self.header:SetHeight(OL.UI:P(16))
+	self.header:SetPoint("TOPLEFT", 0, -ui:P(HEAD_H + 6))
+	self.header:SetPoint("TOPRIGHT", 0, -ui:P(HEAD_H + 6))
+	self.header:SetHeight(ui:P(18))
+	self.headerLabels = {}
 	walkCols(function(col, left, width)
-		local label = OL.UI:Text(self.header, "OVERLAY", "GameFontDisableSmall")
-		label:SetPoint("LEFT", self.header, "LEFT", left, 0)
-		label:SetWidth(width)
+		local hit = CreateFrame("Button", nil, self.header)
+		hit:SetPoint("LEFT", self.header, "LEFT", left, 0)
+		hit:SetSize(width, ui:P(18))
+		local label = ui:Text(hit, "OVERLAY", "GameFontDisableSmall", 11)
+		label:SetPoint("LEFT", 0, 0)
+		label:SetWidth(width + ui:P(20))
 		label:SetJustifyH("LEFT")
+		label:SetWordWrap(false)
 		label:SetText(col.label)
+		self.headerLabels[col.key] = label
+		if SORTS[col.key] or col.key == "response" then
+			hit:SetScript("OnClick", function()
+				self:SortBy(col.key)
+			end)
+			hit:SetScript("OnEnter", function()
+				label:SetTextColor(ui:Color("text"))
+				GameTooltip:SetOwner(hit, "ANCHOR_TOP")
+				GameTooltip:AddLine("Sort by " .. (col.label ~= "" and col.label or col.key), 1, 1, 1)
+				if col.key == "response" then
+					GameTooltip:AddLine("The default order: BIS first, passes last.", 0.75, 0.78, 0.84, true)
+				else
+					GameTooltip:AddLine("Click again to reverse, a third time for the default order.", 0.75, 0.78, 0.84, true)
+				end
+				GameTooltip:Show()
+			end)
+			hit:SetScript("OnLeave", function()
+				self:PaintHeader()
+				GameTooltip:Hide()
+			end)
+		end
 	end)
+	self:PaintHeader()
+	local line = ui:Separator(self.header, ui.C.border[1], ui.C.border[2], ui.C.border[3], 1)
+	line:SetPoint("BOTTOMLEFT", 0, 0)
+	line:SetPoint("BOTTOMRIGHT", 0, 0)
 
-	local scroll = OL.UI:CreateScroll(self.main)
-	scroll:SetPoint("TOPLEFT", 0, -OL.UI:P(58))
+	local scroll = ui:CreateScroll(self.main)
+	scroll:SetPoint("TOPLEFT", self.header, "BOTTOMLEFT", 0, -ui:P(3))
 	scroll:SetPoint("BOTTOMRIGHT", 0, 0)
 	local wheel = scroll:GetScript("OnMouseWheel")
 	scroll:SetScript("OnMouseWheel", function(selfScroll, delta)
@@ -169,10 +255,49 @@ function Frame:Ensure()
 		Frame:ReleaseHover()
 	end)
 	self.scroll = scroll
+
+	self.empty = ui:EmptyText(self.main, "")
+	self.empty:ClearAllPoints()
+	self.empty:SetPoint("TOP", self.header, "BOTTOM", 0, -ui:P(40))
+end
+
+-- First click sorts a column, the second reverses it, the third goes back to
+-- the default order.
+function Frame:SortBy(key)
+	local spec = SORTS[key]
+	if not spec then
+		self.sortKey = nil
+	elseif self.sortKey ~= key then
+		self.sortKey = key
+		self.sortDesc = spec.desc and true or false
+	elseif self.sortDesc == (spec.desc and true or false) then
+		self.sortDesc = not self.sortDesc
+	else
+		self.sortKey = nil
+	end
+	self:PaintHeader()
+	self:Refresh()
+end
+
+function Frame:PaintHeader()
+	local ui = OL.UI
+	for _, col in ipairs(COLS) do
+		local label = self.headerLabels and self.headerLabels[col.key]
+		if label then
+			local active = (self.sortKey == col.key) or (not self.sortKey and col.key == "response")
+			local text = col.label
+			if self.sortKey == col.key then
+				text = text .. (self.sortDesc and DOWN_ARROW or UP_ARROW)
+			end
+			label:SetText(text)
+			label:SetTextColor(ui:Color(active and "accent" or "muted"))
+		end
+	end
 end
 
 function Frame:ClearRowHover(row)
-	row:SetBackdropColor(0.1, 0.1, 0.12, 1)
+	local base = row.baseColor or OL.UI.C.row
+	row:SetBackdropColor(base[1], base[2], base[3], base[4] or 1)
 	if row.actions then
 		row.actions:Hide()
 	end
@@ -187,7 +312,7 @@ function Frame:HoverRow(row)
 	if not row then
 		return
 	end
-	row:SetBackdropColor(0.18, 0.18, 0.22, 1)
+	row:SetBackdropColor(OL.UI:Color("hover"))
 	if not row.actions then
 		return
 	end
@@ -196,9 +321,16 @@ function Frame:HoverRow(row)
 		row.actions:Hide()
 		return
 	end
-	row.actions.vote:SetShown(not row.awarded)
-	row.actions.award:SetText(row.awarded and "Reassign" or "Award")
-	row.actions.award:SetWidth(row.awarded and 70 or 58)
+	local votes = row.actions.vote
+	votes:SetShown(not row.awarded)
+	local mine = row.item and row.item.ballots and row.item.ballots[OL:Me()] == row.short
+	votes:SetText(mine and "Voted" or "Vote")
+	votes:SetActive(mine)
+	votes:SetTip(mine and "Take back your vote" or "Vote for " .. (row.short or ""))
+	local award = row.actions.award
+	award:SetText(row.awarded and "Reassign" or "Award")
+	award:SetWidth(OL.UI:P(row.awarded and 74 or 62))
+	award:SetTip(row.awarded and ("Give it to " .. (row.short or "") .. " instead") or ("Give it to " .. (row.short or "")))
 	row.actions:Show()
 end
 
@@ -239,20 +371,32 @@ function Frame:Hide()
 	end
 end
 
+-- What a settled item went to, short enough for the band under its icon.
+local function settledLabel(item)
+	if item.awardedTo then
+		return OL:ShortName(item.awardedTo)
+	end
+	if item.closed == "disenchant" then
+		return "DE"
+	end
+	return "Skip"
+end
+
 function Frame:Refresh()
 	if not self.frame or not self.frame:IsShown() then
 		return
 	end
+	local ui = OL.UI
 	local session = OL.Session.active
 	local items = session and session.items or {}
 	local count = #items
 	if self.selected > count then
 		self.selected = 1
 	end
-	local cols = math.max(1, math.ceil(math.max(count, 1) / 10))
-	local iconSize = OL.UI:P(36)
-	local colStep = OL.UI:P(40)
-	local rowStep = OL.UI:Snap(iconSize + 3 * OL.UI:Pixel())
+	local cols = math.max(1, math.ceil(math.max(count, 1) / ICONS_PER_COLUMN))
+	local iconSize = ui:P(ICON_SIZE)
+	local colStep = ui:P(ICON_SIZE + 4)
+	local rowStep = iconStep()
 	local iconWidth = (cols - 1) * colStep + iconSize
 	self.iconPane:SetWidth(iconWidth)
 	if not self.frame.collapsed then
@@ -274,8 +418,8 @@ function Frame:Refresh()
 			self.icons[index] = button
 		end
 		local item = items[index]
-		local col = math.floor((index - 1) / 10)
-		local row = (index - 1) % 10
+		local col = math.floor((index - 1) / ICONS_PER_COLUMN)
+		local row = (index - 1) % ICONS_PER_COLUMN
 		button:ClearAllPoints()
 		button:SetPoint("TOPLEFT", self.iconPane, "TOPLEFT", col * colStep, -row * rowStep)
 		button:SetIcon(item.texture)
@@ -286,20 +430,13 @@ function Frame:Refresh()
 				responded = responded + 1
 			end
 		end
-		button.count:SetText(responded .. "/" .. total)
 		local done = item.awardedTo or item.closed
 		local complete = total > 0 and responded >= total
+		button:Paint(index == self.selected, done, complete, item)
 		if done then
-			button.tint:SetVertexColor(0.15, 0.75, 0.28, 0.5)
-			button.tint:Show()
-		elseif complete then
-			button.tint:SetVertexColor(0.2, 0.45, 0.95, 0.5)
-			button.tint:Show()
-		elseif index ~= self.selected then
-			button.tint:SetVertexColor(0, 0, 0, 0.4)
-			button.tint:Show()
+			button.count:SetText(settledLabel(item))
 		else
-			button.tint:Hide()
+			button.count:SetText(responded .. "/" .. total)
 		end
 		button.index = index
 		button.link = item.link
@@ -314,22 +451,60 @@ function Frame:Refresh()
 	self.skip:SetShown(open and true or false)
 	self.disenchant:SetShown(open and true or false)
 	self.reopen:SetShown(item and not open and true or false)
-	local namePad = 2 * OL.UI:Pixel()
-	self.itemText:ClearAllPoints()
-	self.itemText:SetPoint("LEFT", self.main, "TOPLEFT", namePad, -9)
-	if open then
-		self.itemText:SetPoint("RIGHT", self.skip, "LEFT", -4, 0)
-	elseif item then
-		self.itemText:SetPoint("RIGHT", self.reopen, "LEFT", -4, 0)
-	else
-		self.itemText:SetPoint("RIGHT", self.main, "TOPRIGHT", 0, -9)
+	self.itemIcon:SetShown(item and true or false)
+	self.itemIlvl:SetShown(item and true or false)
+	self.header:SetShown(item and true or false)
+	if item then
+		self.itemIcon:SetIcon(item.texture)
+		self.itemIcon:SetQuality(item.link)
+		self.itemIcon.link = item.link
 	end
-	self.itemText:SetText(item and item.link or "No items")
-	self.itemIlvl:ClearAllPoints()
-	self.itemIlvl:SetPoint("TOPLEFT", namePad, -22)
-	self.itemIlvl:SetPoint("TOPRIGHT", 0, -22)
+	self:ShowStatus(item, open)
+	self.itemText:ClearAllPoints()
+	if item then
+		self.itemText:SetPoint("TOPLEFT", self.itemIcon, "TOPRIGHT", ui:P(10), -ui:P(2))
+	else
+		self.itemText:SetPoint("TOPLEFT", self.main, "TOPLEFT", 0, -ui:P(10))
+	end
+	if open then
+		self.itemText:SetPoint("RIGHT", self.skip, "LEFT", -ui:P(8), 0)
+	elseif item then
+		self.itemText:SetPoint("RIGHT", self.status, "LEFT", -ui:P(8), 0)
+	else
+		self.itemText:SetPoint("RIGHT", self.main, "RIGHT", 0, 0)
+	end
+	self.itemText:SetText(item and item.link or "")
 	self.itemIlvl:SetText(item and OL.Items:RowMeta(item) or "")
+	if not session then
+		self.empty:SetText("No loot session running.\nThe raid leader starts one with /ol run.")
+	else
+		self.empty:SetText("No items in this session.")
+	end
+	self.empty:SetShown(not item)
 	self:FillRoster(item, item and roster or {})
+end
+
+-- The settled item's outcome, as a coloured label by Reopen.
+function Frame:ShowStatus(item, open)
+	local ui = OL.UI
+	if not item or open then
+		self.status:Hide()
+		return
+	end
+	if item.awardedTo then
+		local winner = OL:ShortName(item.awardedTo)
+		local vote = item.votes and item.votes[winner]
+		local text = "Awarded to " .. winner
+		if vote and vote.response and vote.response ~= "" then
+			text = text .. " \194\183 " .. OL:ResponseText(vote.response)
+		end
+		self.status:Set(text, ui:Color("good"))
+	elseif item.closed == "disenchant" then
+		self.status:Set("Disenchanted", ui:Color("disenchant"))
+	else
+		self.status:Set("Skipped", ui:Color("muted"))
+	end
+	self.status:Show()
 end
 
 function Frame:AdvanceFrom(index)
@@ -351,35 +526,79 @@ local function iconClick(button)
 end
 
 local function iconEnter(button)
+	button.hot = true
+	button:Repaint()
 	OL.UI:ItemTip(button, button.link)
 end
 
+local function iconLeave(button)
+	button.hot = false
+	button:Repaint()
+	hideTip()
+end
+
+-- An item in the left column: its icon with a band along the bottom that
+-- shows how many raiders answered, or who got it. The selected item has a
+-- blue frame; settled items go grey with a green band; items everyone
+-- answered get a blue band.
 function Frame:CreateIcon()
-	local button = OL.UI:Icon(self.iconPane, 36)
+	local ui = OL.UI
+	local button = ui:Icon(self.iconPane, ICON_SIZE)
 	button:EnableMouse(true)
 	button:SetScript("OnClick", iconClick)
 	button:SetScript("OnEnter", iconEnter)
-	button:SetScript("OnLeave", hideTip)
+	button:SetScript("OnLeave", iconLeave)
 	local tint = button:CreateTexture(nil, "OVERLAY")
 	tint:SetDrawLayer("OVERLAY", 0)
 	tint:SetAllPoints()
-	tint:SetTexture(OL.UI.WHITE)
+	tint:SetTexture(ui.WHITE)
 	tint:Hide()
 	button.tint = tint
 	local band = button:CreateTexture(nil, "OVERLAY")
 	band:SetDrawLayer("OVERLAY", 1)
-	band:SetTexture(OL.UI.WHITE)
-	band:SetVertexColor(0, 0, 0, 0.72)
-	band:SetPoint("CENTER")
-	band:SetSize(36, 14)
-	button.count = OL.UI:Text(button, "OVERLAY", "GameFontHighlightSmall")
-	button.count:SetFont(OL.UI.FONT, 10, "")
-	button.count:SetShadowOffset(0, 0)
+	band:SetTexture(ui.WHITE)
+	band:SetPoint("BOTTOMLEFT", 0, 0)
+	band:SetPoint("BOTTOMRIGHT", 0, 0)
+	band:SetHeight(ui:P(12))
+	button.band = band
+	button.count = ui:Text(button, "OVERLAY", "GameFontHighlightSmall", 9)
 	button.count:SetDrawLayer("OVERLAY", 2)
-	button.count:SetPoint("CENTER", 0, 0)
-	button.count:SetWidth(34)
+	button.count:SetPoint("BOTTOMLEFT", band, "BOTTOMLEFT", ui:P(1), 0)
+	button.count:SetPoint("TOPRIGHT", band, "TOPRIGHT", -ui:P(1), 0)
 	button.count:SetJustifyH("CENTER")
 	button.count:SetWordWrap(false)
+	function button:Paint(selected, done, complete, item)
+		self.selectedState = selected
+		self.doneState = done and true or false
+		self.completeState = complete
+		self.itemLink = item and item.link
+		self:Repaint()
+	end
+	function button:Repaint()
+		local C = OL.UI.C
+		self.texture:SetDesaturated(self.doneState and true or false)
+		if self.doneState then
+			self.tint:SetVertexColor(0, 0, 0, 0.35)
+			self.tint:Show()
+			self.band:SetVertexColor(0.08, 0.30, 0.15, 0.92)
+			self.count:SetTextColor(0.75, 1, 0.8)
+		elseif self.completeState then
+			self.tint:Hide()
+			self.band:SetVertexColor(0.10, 0.25, 0.48, 0.92)
+			self.count:SetTextColor(1, 1, 1)
+		else
+			self.tint:Hide()
+			self.band:SetVertexColor(0, 0, 0, 0.72)
+			self.count:SetTextColor(0.85, 0.87, 0.9)
+		end
+		if self.selectedState then
+			OL.UI:Hairline(self, C.accent[1], C.accent[2], C.accent[3], 1, 2)
+		elseif self.hot then
+			OL.UI:Hairline(self, 0.75, 0.78, 0.85, 1, 1)
+		else
+			self:SetQuality(self.itemLink, 1)
+		end
+	end
 	return button
 end
 
@@ -389,10 +608,15 @@ function Frame:FillRoster(item, shared)
 	wipe(sorted)
 	local roster = sorted
 	if item then
+		local ballots = {}
+		for _, choice in pairs(item.ballots or {}) do
+			ballots[choice] = (ballots[choice] or 0) + 1
+		end
 		for index, member in ipairs(shared) do
 			local vote = item.votes[member.short]
 			local response = vote and vote.response or nil
 			local info = OL.Council:Info(member.name)
+			local ilvl = vote and vote.slotIlvl or nil
 			sorted[index] = {
 				name = member.name,
 				short = member.short,
@@ -401,10 +625,20 @@ function Frame:FillRoster(item, shared)
 				group = noteOrder(info and info.officerNote or ""),
 				rank = RESPONSE_ORDER[response] or 4,
 				lower = member.short:lower(),
+				rankIndex = info and info.rankIndex or nil,
+				ilvl = ilvl,
+				diff = ilvl and item.ilvl and item.ilvl > 0 and (item.ilvl - ilvl) or nil,
+				votes = ballots[member.short],
 			}
 		end
-		table.sort(sorted, byRank)
+		if self.sortKey and SORTS[self.sortKey] then
+			table.sort(sorted, sorter(self.sortKey, self.sortDesc))
+		else
+			table.sort(sorted, byRank)
+		end
 	end
+	local session = OL.Session.active
+	self.wins = OL.History:SessionCounts(session and session.id)
 	local done = item and (item.awardedTo ~= nil or item.closed ~= nil) or false
 	local mine = OL:Me()
 	local y = 0
@@ -414,7 +648,7 @@ function Frame:FillRoster(item, shared)
 			row = self:CreateRow(self.scroll.content)
 			self.rows[rowIndex] = row
 		end
-		self:FillRow(row, member, item, mine)
+		self:FillRow(row, member, item, mine, rowIndex)
 		row.awarded = done
 		if done and row.short == item.awardedTo then
 			row.actions:Hide()
@@ -423,7 +657,11 @@ function Frame:FillRoster(item, shared)
 		row:SetPoint("TOPLEFT", self.scroll.content, "TOPLEFT", 0, -y)
 		row:SetPoint("RIGHT", self.scroll.content, "RIGHT", 0, 0)
 		row:Show()
-		y = y + OL.UI:P(26)
+		-- Still hovered: redraw its buttons for the new state (Vote/Voted).
+		if row.actions:IsShown() then
+			self:HoverRow(row)
+		end
+		y = y + OL.UI:P(ROW_H)
 	end
 	for rowIndex = #roster + 1, #self.rows do
 		self:ClearRowHover(self.rows[rowIndex])
@@ -470,6 +708,13 @@ local function votesEnter(cell)
 	GameTooltip:Show()
 end
 
+-- Hovering a name: who it is and what OpenLoot has given them so far.
+local function nameEnter(cell)
+	local row = rowOf(cell)
+	Frame:HoverRow(row)
+	Frame:PlayerTip(cell, row)
+end
+
 local function gearEnter(icon)
 	OL.UI:ItemTip(icon, icon.link)
 	Frame:HoverRow(rowOf(icon))
@@ -483,37 +728,63 @@ local function awardClick(button)
 	OL.Session:Award(Frame.selected, rowOf(button).short)
 end
 
+-- A small speech bubble, drawn from two squares, for a raider's note.
+local function noteBubble(cell)
+	local ui = OL.UI
+	local body = ui:Strip(cell, "ARTWORK", ui:Color("accent"))
+	body:SetSize(ui:P(13), ui:P(9))
+	body:SetPoint("LEFT", ui:P(2), ui:P(2))
+	local tail = ui:Strip(cell, "ARTWORK", ui:Color("accent"))
+	tail:SetSize(ui:P(4), ui:P(3))
+	tail:SetPoint("TOPLEFT", body, "BOTTOMLEFT", ui:P(2), 0)
+	local dots = ui:Text(cell, "OVERLAY", "GameFontHighlightSmall", 10)
+	dots:SetPoint("CENTER", body, "CENTER", 0, ui:P(2))
+	dots:SetText("...")
+	dots:SetTextColor(0.05, 0.1, 0.2)
+	dots:SetShadowOffset(0, 0)
+	return { body, tail, dots }
+end
+
 function Frame:CreateRow(parent)
+	local ui = OL.UI
 	local row = CreateFrame("Frame", nil, parent, "BackdropTemplate")
 	row.isCouncilRow = true
-	row:SetHeight(OL.UI:P(26))
-	row:SetBackdrop({ bgFile = OL.UI.WHITE })
-	row:SetBackdropColor(0.1, 0.1, 0.12, 1)
+	row:SetHeight(ui:P(ROW_H))
+	row:SetBackdrop({ bgFile = ui.WHITE })
+	row:SetBackdropColor(ui:Color("row"))
 	row:EnableMouse(true)
+	-- The winner's row gets a green strip on its left edge.
+	row.stripe = ui:Strip(row, "ARTWORK", ui:Color("good"))
+	row.stripe:SetPoint("TOPLEFT", 0, 0)
+	row.stripe:SetPoint("BOTTOMLEFT", 0, 0)
+	row.stripe:SetWidth(ui:P(3))
+	row.stripe:Hide()
 	row.cells = {}
 	walkCols(function(col, left, width)
 		local cell = CreateFrame("Frame", nil, row)
 		cell:SetPoint("LEFT", row, "LEFT", left, 0)
-		cell:SetSize(width, OL.UI:P(26))
+		cell:SetSize(width, ui:P(ROW_H))
 		cell:SetClipsChildren(true)
-		cell:EnableMouse(col.key == "playerNote" or col.key == "votes")
+		cell:EnableMouse(col.key == "playerNote" or col.key == "votes" or col.key == "name")
+		if col.key == "name" then
+			cell:SetScript("OnEnter", nameEnter)
+			cell:SetScript("OnLeave", tipLeave)
+		end
 		if col.key == "playerNote" then
-			cell.icon = cell:CreateTexture(nil, "ARTWORK")
-			cell.icon:SetSize(10, 12)
-			cell.icon:SetPoint("LEFT", 0, 0)
-			cell.icon:SetTexture(OL.UI.WHITE)
-			cell.icon:SetVertexColor(0.45, 0.45, 0.45, 1)
+			cell.bubble = noteBubble(cell)
 			cell:SetScript("OnEnter", noteEnter)
 			cell:SetScript("OnLeave", tipLeave)
 		elseif col.key == "s1" or col.key == "s2" then
-			cell.icon = OL.UI:Icon(cell, 18)
+			cell.icon = ui:Icon(cell, 20)
 			cell.icon:SetPoint("LEFT", 0, 0)
 			cell.icon:SetScript("OnEnter", gearEnter)
 			cell.icon:SetScript("OnLeave", tipLeave)
 		else
-			cell.text = OL.UI:Text(cell, "OVERLAY", "GameFontHighlightSmall")
-			cell.text:SetAllPoints()
+			cell.text = ui:Text(cell, "OVERLAY", "GameFontHighlightSmall")
+			cell.text:SetPoint("TOPLEFT", ui:P(col.key == "name" and 4 or 0), 0)
+			cell.text:SetPoint("BOTTOMRIGHT", 0, 0)
 			cell.text:SetJustifyH("LEFT")
+			cell.text:SetWordWrap(false)
 		end
 		if col.key == "votes" then
 			cell:SetScript("OnEnter", votesEnter)
@@ -521,15 +792,18 @@ function Frame:CreateRow(parent)
 		end
 		row.cells[col.key] = cell
 	end)
+	row.cells.rank.text:SetTextColor(ui:Color("muted"))
+	row.cells.officerNote.text:SetTextColor(ui:Color("muted"))
+	row.cells.slotIlvl.text:SetTextColor(ui:Color("muted"))
 	row.actions = CreateFrame("Frame", nil, row)
-	row.actions:SetSize(118, 18)
-	row.actions:SetPoint("RIGHT", -4, 0)
-	row.actions.vote = OL.UI:FlatButton(row.actions, "Vote", 52, 18)
-	row.actions.vote:SetPoint("LEFT", 0, 0)
-	row.actions.vote:SetScript("OnClick", voteClick)
-	row.actions.award = OL.UI:FlatButton(row.actions, "Award", 58, 18)
-	row.actions.award:SetPoint("LEFT", row.actions.vote, "RIGHT", 4, 0)
+	row.actions:SetSize(ui:P(ACTIONS), ui:P(20))
+	row.actions:SetPoint("RIGHT", -ui:P(4), 0)
+	row.actions.award = ui:FlatButton(row.actions, "Award", 62, 20, "success")
+	row.actions.award:SetPoint("RIGHT", row.actions, "RIGHT", 0, 0)
 	row.actions.award:SetScript("OnClick", awardClick)
+	row.actions.vote = ui:FlatButton(row.actions, "Vote", 54, 20)
+	row.actions.vote:SetPoint("RIGHT", row.actions.award, "LEFT", -ui:P(4), 0)
+	row.actions.vote:SetScript("OnClick", voteClick)
 	row.actions:EnableMouse(true)
 	row.actions:Hide()
 	row:SetScript("OnEnter", rowEnter)
@@ -543,26 +817,50 @@ function Frame:CreateRow(parent)
 	return row
 end
 
-function Frame:FillRow(row, member, item, mine)
+local WINNER_ROW = { 0.085, 0.200, 0.125, 1 }
+
+function Frame:FillRow(row, member, item, mine, position)
+	local ui = OL.UI
 	local short = member.short
 	local vote = item.votes[short]
 	local info = OL.Council:Info(member.name)
+	local winner = item.awardedTo == short
 	row.short = short
 	row.note = vote and vote.note or nil
-	row.cells.name.text:SetText(item.awardedTo == short and ("* " .. short) or short)
-	row.cells.name.text:SetTextColor(OL.UI:ClassColor(member.classFile))
+	row.baseColor = winner and WINNER_ROW or ui:Zebra(position or 1)
+	row.stripe:SetShown(winner)
+	-- A hovered row keeps its highlight through a refresh.
+	if not row.actions:IsShown() then
+		local base = row.baseColor
+		row:SetBackdropColor(base[1], base[2], base[3], base[4] or 1)
+	end
+	row.classFile = member.classFile
+	row.info = info
+	local wins = self.wins and self.wins[short] or 0
+	if wins > 0 then
+		row.cells.name.text:SetText(short .. "  " .. ui.MUTED_HEX .. "(" .. wins .. ")|r")
+	else
+		row.cells.name.text:SetText(short)
+	end
+	row.cells.name.text:SetTextColor(ui:ClassColor(member.classFile))
 	row.cells.rank.text:SetText(info and info.rankName or "")
 	row.cells.officerNote.text:SetText(info and info.officerNote or "")
-	row.cells.response.text:SetText(vote and vote.response and OL:ResponseText(vote.response) or "")
-	if row.note and row.note ~= "" then
-		row.cells.playerNote.icon:SetVertexColor(1, 1, 1, 1)
+	local response = vote and vote.response
+	if response and response ~= "" then
+		row.cells.response.text:SetText(OL:ResponseText(response))
+		row.cells.response.text:SetTextColor(ui:ResponseColor(response))
 	else
-		row.cells.playerNote.icon:SetVertexColor(0.45, 0.45, 0.45, 1)
+		row.cells.response.text:SetText("waiting")
+		row.cells.response.text:SetTextColor(ui:Color("faint"))
+	end
+	local hasNote = row.note and row.note ~= ""
+	for _, part in ipairs(row.cells.playerNote.bubble) do
+		part:SetShown(hasNote and true or false)
 	end
 	row.cells.slotIlvl.text:SetText(vote and vote.slotIlvl and tostring(vote.slotIlvl) or "")
 	local diff = vote and vote.slotIlvl and item.ilvl and item.ilvl > 0 and (item.ilvl - vote.slotIlvl) or nil
-	row.cells.diff.text:SetText(OL.UI:DiffText(diff))
-	row.cells.diff.text:SetTextColor(OL.UI:DiffColor(diff))
+	row.cells.diff.text:SetText(ui:DiffText(diff))
+	row.cells.diff.text:SetTextColor(ui:DiffColor(diff))
 	self:GearCell(row.cells.s1, vote and OL.Items:Unpack(vote.s1))
 	self:GearCell(row.cells.s2, vote and OL.Items:Unpack(vote.s2))
 	self:FillVotes(row, item, short, mine)
@@ -588,10 +886,11 @@ function Frame:FillVotes(row, item, name, mine)
 	end
 	local cell = row.cells.votes
 	cell.text:SetText(count > 0 and tostring(count) or "")
+	-- Your own vote shows in blue.
 	if ballots[mine] == name then
-		cell.text:SetTextColor(1, 1, 1)
+		cell.text:SetTextColor(OL.UI:Color("accent"))
 	else
-		cell.text:SetTextColor(0.7, 0.7, 0.7)
+		cell.text:SetTextColor(OL.UI:Color("text"))
 	end
 end
 
@@ -600,8 +899,70 @@ function Frame:GearCell(cell, link)
 		cell.icon:Show()
 		local _, _, _, _, icon = C_Item.GetItemInfoInstant(link)
 		cell.icon:SetIcon(icon)
+		cell.icon:SetQuality(link)
 		cell.icon.link = link
 	else
 		cell.icon:Hide()
 	end
+end
+
+local SESSION_LIST_MAX = 5
+
+function Frame:PlayerTip(owner, row)
+	if not row or not row.short then
+		return
+	end
+	local ui = OL.UI
+	local session = OL.Session.active
+	local summary = OL.History:PlayerSummary(row.short, session and session.id)
+	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	local red, green, blue = ui:ClassColor(row.classFile)
+	GameTooltip:AddLine(row.short, red, green, blue)
+	local info = row.info
+	if info and (info.rankName or info.officerNote) then
+		local parts = {}
+		if info.rankName and info.rankName ~= "" then
+			parts[#parts + 1] = info.rankName
+		end
+		if info.officerNote and info.officerNote ~= "" then
+			parts[#parts + 1] = info.officerNote
+		end
+		if #parts > 0 then
+			GameTooltip:AddLine(table.concat(parts, "  \194\183  "), 0.56, 0.59, 0.65)
+		end
+	end
+	GameTooltip:AddLine(" ")
+	if summary.total == 0 then
+		GameTooltip:AddLine("No loot from OpenLoot yet.", 0.56, 0.59, 0.65)
+		GameTooltip:Show()
+		return
+	end
+	local count = #summary.session
+	GameTooltip:AddDoubleLine("This session", count == 1 and "1 item" or (count .. " items"), 1, 1, 1, 1, 1, 1)
+	for index, award in ipairs(summary.session) do
+		if index > SESSION_LIST_MAX then
+			GameTooltip:AddLine("  and " .. (count - SESSION_LIST_MAX) .. " more", 0.56, 0.59, 0.65)
+			break
+		end
+		local responseRed, responseGreen, responseBlue = ui:ResponseColor(award.response)
+		GameTooltip:AddDoubleLine("  " .. (award.link or ""), OL:ResponseText(award.response or ""), 1, 1, 1, responseRed, responseGreen, responseBlue)
+	end
+	GameTooltip:AddDoubleLine("Last 4 weeks", summary.recent == 1 and "1 item" or (summary.recent .. " items"), 1, 1, 1, 1, 1, 1)
+	local parts = {}
+	for _, response in ipairs(OL.RESPONSES) do
+		local amount = summary.byResponse[response.id]
+		if amount and amount > 0 and response.id ~= "PASS" then
+			parts[#parts + 1] = ui:ResponseMarkup(response.id) .. " " .. amount
+		end
+	end
+	GameTooltip:AddDoubleLine("All time", summary.total .. (summary.total == 1 and " item" or " items"), 1, 1, 1, 1, 1, 1)
+	if #parts > 0 then
+		GameTooltip:AddLine("  " .. table.concat(parts, "   "), 1, 1, 1)
+	end
+	if summary.last and count == 0 then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddDoubleLine("Last item", date("%d %b", summary.lastTime), 1, 1, 1, 0.56, 0.59, 0.65)
+		GameTooltip:AddLine("  " .. (summary.last.link or ""), 1, 1, 1)
+	end
+	GameTooltip:Show()
 end

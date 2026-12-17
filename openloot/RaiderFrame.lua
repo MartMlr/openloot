@@ -3,13 +3,22 @@ local OL = OpenLoot
 OL.RaiderFrame = {}
 local Frame = OL.RaiderFrame
 
-local ROW_HEIGHT = 48
+local ROW_HEIGHT = 56
+local ROW_INSET = 6
+local CONTROL_H = 20
 
 local ROW_BUTTONS = {
-	{ id = "BIS", text = "BIS", width = 40 },
-	{ id = "UPGRADE", text = "Upgrade", width = 62 },
-	{ id = "OFFSPEC", text = "Offspec", width = 58 },
-	{ id = "PASS", text = "Pass", width = 40 },
+	{ id = "BIS", text = "BIS", width = 44 },
+	{ id = "UPGRADE", text = "Upgrade", width = 66 },
+	{ id = "OFFSPEC", text = "Offspec", width = 62 },
+	{ id = "PASS", text = "Pass", width = 46 },
+}
+
+local BUTTON_TIPS = {
+	BIS = "Best in slot for you.",
+	UPGRADE = "An upgrade over what you wear.",
+	OFFSPEC = "For your other spec.",
+	PASS = "You don't want it.",
 }
 
 local CONTROL_WIDTH = 0
@@ -20,19 +29,22 @@ for index, spec in ipairs(ROW_BUTTONS) do
 	end
 end
 
-local FULL_WIDTH = CONTROL_WIDTH * 2 + 16
-local ICON_COLUMN = 44
-local COMPACT_WIDTH = 8 + ICON_COLUMN + 4 + CONTROL_WIDTH + 4
+local ICON_COLUMN = 52
+-- Both halves of a row, the gap between them, the window's margins and room
+-- for the scroll bar.
+local FULL_WIDTH = CONTROL_WIDTH * 2 + 2 * 6 + 36
+local COMPACT_WIDTH = 2 * 6 + ICON_COLUMN + 4 + CONTROL_WIDTH + ROW_INSET + 10
 
 local function rowStride()
-	return OL.UI:Snap(OL.UI:P(ROW_HEIGHT) + OL.UI:P(4) - OL.UI:Pixel())
+	return OL.UI:Snap(OL.UI:P(ROW_HEIGHT) + OL.UI:P(3))
 end
 
 function Frame:Ensure()
 	if self.frame then
 		return
 	end
-	local frame = OL.UI:CreateWindow("OpenLoot", FULL_WIDTH, 596)
+	local ui = OL.UI
+	local frame = ui:CreateWindow("OpenLoot", FULL_WIDTH, 596)
 	self.frame = frame
 	OL:WatchWindow(frame, "raider")
 	self.rows = {}
@@ -40,22 +52,37 @@ function Frame:Ensure()
 	self.onlyVoted = false
 	self.compact = false
 
-	local px = OL.UI:Pixel()
-	local side = OL.UI:P(4)
-	self.layout = OL.UI:FlatButton(frame.content, "<", 18, 18)
-	self.layout:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", side, px * 4)
+	-- The toolbar along the bottom: view toggles on the left, progress right.
+	self.layout = ui:FlatButton(frame.content, "Compact", 64, 20)
+	self.layout:SetPoint("BOTTOMLEFT", frame.content, "BOTTOMLEFT", 0, 0)
+	self.layout:SetTip("Compact view", "Show only the item icons and your answers.")
 
-	local scroll = OL.UI:CreateScroll(frame.content)
+	self.toggle = ui:FlatButton(frame.content, "All items", 66, 20)
+	self.toggle:SetPoint("BOTTOMLEFT", self.layout, "BOTTOMRIGHT", ui:P(4), 0)
+	self.toggle:SetTip("All items", "Also show items your class can't use.")
+
+	self.voted = ui:FlatButton(frame.content, "Only voted", 78, 20)
+	self.voted:SetPoint("BOTTOMLEFT", self.toggle, "BOTTOMRIGHT", ui:P(4), 0)
+	self.voted:SetTip("Only voted", "Show only items you picked BIS, Upgrade or Offspec on.")
+
+	self.progress = ui:Text(frame.content, "OVERLAY", "GameFontDisableSmall")
+	self.progress:SetPoint("LEFT", self.voted, "RIGHT", ui:P(8), 0)
+	self.progress:SetPoint("RIGHT", frame.content, "RIGHT", -ui:P(2), 0)
+	self.progress:SetJustifyH("RIGHT")
+	self.progress:SetWordWrap(false)
+
+	local divider = ui:Separator(frame.content)
+	divider:SetPoint("BOTTOMLEFT", self.layout, "TOPLEFT", 0, ui:P(5))
+	divider:SetPoint("RIGHT", frame.content, "RIGHT", 0, 0)
+
+	local scroll = ui:CreateScroll(frame.content)
 	scroll:SetPoint("TOPLEFT", frame.content, "TOPLEFT", 0, 0)
 	scroll:SetPoint("TOPRIGHT", frame.content, "TOPRIGHT", 0, 0)
-	scroll:SetPoint("BOTTOM", self.layout, "TOP", 0, OL.UI:P(4))
+	scroll:SetPoint("BOTTOM", self.layout, "TOP", 0, ui:P(10))
 	self.scroll = scroll
 
-	self.empty = OL.UI:Text(frame.content, "OVERLAY", "GameFontDisable")
-	self.empty:SetPoint("TOP", 0, -OL.UI:P(12))
-	self.empty:SetText("No usable items.")
-	self.empty:Hide()
-	self:ShowLayoutMark()
+	self.empty = ui:EmptyText(frame.content, "")
+
 	self.layout:SetScript("OnClick", function()
 		if not self.compact then
 			self.expandedWidth = self.frame:GetWidth()
@@ -66,25 +93,15 @@ function Frame:Ensure()
 		self:RememberView()
 		self:Refresh()
 	end)
-
-	self.toggle = OL.UI:FlatButton(frame.content, "Show all", 90, 18)
-	self.toggle:SetPoint("BOTTOMLEFT", self.layout, "BOTTOMRIGHT", OL.UI:P(4), 0)
 	self.toggle:SetScript("OnClick", function()
 		self.showAll = not self.showAll
-		self.toggle:SetText(self.showAll and "Show usable" or "Show all")
+		self.toggle:SetActive(self.showAll)
 		self:RememberView()
 		self:Refresh()
 	end)
-
-	self.voted = OL.UI:FlatButton(frame.content, "Only voted", 92, 18)
-	self.voted:SetPoint("BOTTOMLEFT", self.toggle, "BOTTOMRIGHT", OL.UI:P(4), 0)
 	self.voted:SetScript("OnClick", function()
 		self.onlyVoted = not self.onlyVoted
-		if self.onlyVoted then
-			self.voted:SetBaseColor(0.22, 0.26, 0.32, 1)
-		else
-			self.voted:SetBaseColor(0.16, 0.16, 0.18, 1)
-		end
+		self.voted:SetActive(self.onlyVoted)
 		self:RememberView()
 		self:Refresh()
 		self.scroll:SetVerticalScroll(0)
@@ -107,10 +124,8 @@ function Frame:ApplySavedView()
 	self.showAll = windows.showAll and true or false
 	self.onlyVoted = windows.onlyVoted and true or false
 	self.compact = windows.compact and true or false
-	self.toggle:SetText(self.showAll and "Show usable" or "Show all")
-	if self.onlyVoted then
-		self.voted:SetBaseColor(0.22, 0.26, 0.32, 1)
-	end
+	self.toggle:SetActive(self.showAll)
+	self.voted:SetActive(self.onlyVoted)
 	self:ShowLayoutMark()
 	if self.compact then
 		self.expandedWidth = self.frame:GetWidth()
@@ -119,7 +134,7 @@ function Frame:ApplySavedView()
 end
 
 function Frame:ShowLayoutMark()
-	self.layout:SetText(self.compact and ">" or "<")
+	self.layout:SetActive(self.compact)
 end
 
 function Frame:ApplyWidth()
@@ -129,7 +144,7 @@ function Frame:ApplyWidth()
 	end
 	if self.compact then
 		frame.layoutWidth = self.expandedWidth or FULL_WIDTH
-		frame:SetWidth(COMPACT_WIDTH)
+		frame:SetWidth(OL.UI:Snap(COMPACT_WIDTH))
 	else
 		frame.layoutWidth = nil
 		frame:SetWidth(self.expandedWidth or FULL_WIDTH)
@@ -155,6 +170,31 @@ local function caresAbout(item)
 	return item.myResponse == "BIS" or item.myResponse == "UPGRADE" or item.myResponse == "OFFSPEC"
 end
 
+local function finished(item)
+	return item.awardedTo ~= nil or item.closed == "skip" or item.closed == "disenchant"
+end
+
+function Frame:ShowProgress(items)
+	local open, answered = 0, 0
+	for _, item in ipairs(items) do
+		if (self.showAll or usable(item)) and not finished(item) then
+			open = open + 1
+			if item.myResponse then
+				answered = answered + 1
+			end
+		end
+	end
+	if open == 0 then
+		self.progress:SetText("")
+	elseif answered >= open then
+		self.progress:SetText("All answered")
+		self.progress:SetTextColor(OL.UI:Color("good"))
+	else
+		self.progress:SetText(answered .. " of " .. open .. " answered")
+		self.progress:SetTextColor(OL.UI:Color("muted"))
+	end
+end
+
 function Frame:Refresh()
 	if not self.frame or not self.frame:IsShown() or self.refreshing then
 		return
@@ -172,12 +212,15 @@ function Frame:Refresh()
 			visible[#visible + 1] = { index = index, item = item }
 		end
 	end
-	if self.onlyVoted then
-		self.empty:SetText("No voted items.")
+	if not session then
+		self.empty:SetText("No loot session running.\nThe raid leader starts one with /ol run.")
+	elseif self.onlyVoted then
+		self.empty:SetText("No items picked yet.\nTurn off \"Only voted\" to see everything.")
 	else
-		self.empty:SetText("No usable items.")
+		self.empty:SetText("No items you can use.\nClick \"All items\" to see the rest.")
 	end
 	self.empty:SetShown(#visible == 0)
+	self:ShowProgress(items)
 
 	local stride = rowStride()
 	local y = 0
@@ -188,7 +231,7 @@ function Frame:Refresh()
 			self.rows[rowIndex] = row
 		end
 		row:Show()
-		self:FillRow(row, entry.index, entry.item)
+		self:FillRow(row, entry.index, entry.item, rowIndex)
 		y = OL.UI:Snap((rowIndex - 1) * stride)
 		row:ClearAllPoints()
 		row:SetPoint("TOPLEFT", self.scroll.content, "TOPLEFT", 0, -y)
@@ -262,12 +305,32 @@ function Frame:Advance(row)
 	scroll:SetVerticalScroll(OL.UI:Snap(nextScroll))
 end
 
+-- Save is live only while the note differs from the one already sent.
+local function syncSave(row)
+	local entry = row.entry
+	if not entry or row.finished then
+		row.save:SetEnabled(false)
+		return
+	end
+	local text = row.noteBox:GetText() or ""
+	local dirty = text ~= (entry.myNote or "")
+	row.save:SetEnabled(dirty)
+	row.save:SetKind(dirty and "primary" or "neutral")
+end
+
 function Frame:CreateRow(parent)
+	local ui = OL.UI
 	local row = CreateFrame("Frame", nil, parent, "BackdropTemplate")
-	row:SetHeight(OL.UI:P(ROW_HEIGHT))
-	row:SetBackdrop({ bgFile = OL.UI.WHITE })
-	row:SetBackdropColor(0.1, 0.1, 0.12, 1)
+	row:SetHeight(ui:P(ROW_HEIGHT))
+	row:SetBackdrop({ bgFile = ui.WHITE })
+	row:SetBackdropColor(ui:Color("row"))
 	row:SetClipsChildren(false)
+
+	-- The item's quality, as a strip down the row's left edge.
+	row.stripe = ui:Strip(row, "ARTWORK", 0.5, 0.5, 0.5, 1)
+	row.stripe:SetPoint("TOPLEFT", 0, 0)
+	row.stripe:SetPoint("BOTTOMLEFT", 0, 0)
+	row.stripe:SetWidth(ui:P(3))
 
 	row.item = CreateFrame("Frame", nil, row)
 	row.item:SetPoint("TOPLEFT", 0, 0)
@@ -278,38 +341,41 @@ function Frame:CreateRow(parent)
 			return
 		end
 		if self.compact then
-			self.item:SetWidth(OL.UI:P(ICON_COLUMN))
+			self.item:SetWidth(ui:P(ICON_COLUMN))
 		else
-			self.item:SetWidth(OL.UI:Snap((width - OL.UI:P(8)) * 0.5))
+			self.item:SetWidth(ui:Snap(width - ui:P(CONTROL_WIDTH + ROW_INSET + 12)))
 		end
 	end)
 
-	row.icon = OL.UI:Icon(row.item, 36)
-	row.icon:SetPoint("LEFT", OL.UI:P(4), 0)
-	row.link = OL.UI:Text(row.item, "OVERLAY", "GameFontHighlight")
-	row.link:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", OL.UI:P(4), -OL.UI:P(4))
-	row.link:SetPoint("RIGHT", -OL.UI:P(4), 0)
+	row.icon = ui:Icon(row.item, 38)
+	row.icon:SetPoint("LEFT", ui:P(10), 0)
+	row.link = ui:Text(row.item, "OVERLAY", "GameFontHighlight", 13)
+	row.link:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", ui:P(8), -ui:P(3))
+	row.link:SetPoint("RIGHT", -ui:P(4), 0)
 	row.link:SetJustifyH("LEFT")
 	row.link:SetWordWrap(false)
-	row.meta = OL.UI:Text(row.item, "OVERLAY", "GameFontHighlight")
-	row.meta:SetPoint("TOPLEFT", row.link, "BOTTOMLEFT", 0, -OL.UI:P(4))
-	row.meta:SetPoint("RIGHT", -OL.UI:P(4), 0)
+	row.meta = ui:Text(row.item, "OVERLAY", "GameFontDisableSmall")
+	row.meta:SetPoint("TOPLEFT", row.link, "BOTTOMLEFT", 0, -ui:P(5))
+	row.meta:SetPoint("RIGHT", -ui:P(4), 0)
 	row.meta:SetJustifyH("LEFT")
 	row.meta:SetWordWrap(false)
 
 	row.controls = CreateFrame("Frame", nil, row)
-	row.controls:SetPoint("TOPRIGHT", -OL.UI:P(4), 0)
-	row.controls:SetPoint("BOTTOMRIGHT", -OL.UI:P(4), 0)
+	row.controls:SetPoint("TOPRIGHT", -ui:P(ROW_INSET), 0)
+	row.controls:SetPoint("BOTTOMRIGHT", -ui:P(ROW_INSET), 0)
 
 	row.buttons = {}
-	local gap = OL.UI:P(4)
+	local gap = ui:P(4)
+	local top = ui:P(ROW_INSET)
 	local x = 0
 	local used = 0
 	for _, spec in ipairs(ROW_BUTTONS) do
-		local buttonWidth = OL.UI:P(spec.width)
-		local button = OL.UI:FlatButton(row.controls, spec.text, buttonWidth, 18)
+		local buttonWidth = ui:P(spec.width)
+		local button = ui:FlatButton(row.controls, spec.text, spec.width, CONTROL_H)
+		button:SetKind("tint", ui:ResponseColor(spec.id))
+		button:SetTip(spec.text, BUTTON_TIPS[spec.id])
 		button.responseId = spec.id
-		button:SetPoint("TOPLEFT", row.controls, "TOPLEFT", x, -gap)
+		button:SetPoint("TOPLEFT", row.controls, "TOPLEFT", x, -top)
 		row.buttons[#row.buttons + 1] = button
 		x = x + buttonWidth + gap
 		used = used + buttonWidth
@@ -318,47 +384,52 @@ function Frame:CreateRow(parent)
 		used = used + gap * (#ROW_BUTTONS - 1)
 	end
 	row.controls:SetWidth(used)
-	row.choice = OL.UI:Text(row, "OVERLAY", "GameFontHighlightSmall")
-	row.choice:SetPoint("LEFT", row.controls, "TOPLEFT", 0, -13)
+
+	-- Once answered: the pick as a coloured label, and a way to change it.
+	row.choice = ui:Pill(row.controls, CONTROL_H)
+	row.choice:SetPoint("TOPLEFT", row.controls, "TOPLEFT", 0, -top)
 	row.choice:Hide()
-	row.back = OL.UI:FlatButton(row.controls, "Back", 44, 18)
-	row.back:SetPoint("LEFT", row.choice, "RIGHT", OL.UI:P(4), 0)
+	row.back = ui:FlatButton(row.controls, "Change", 58, CONTROL_H, "ghost")
+	row.back:SetPoint("LEFT", row.choice, "RIGHT", gap, 0)
+	row.back:SetTip("Change your answer")
 	row.back:Hide()
 
-	row.noteLabel = OL.UI:Text(row.controls, "OVERLAY", "GameFontDisableSmall")
-	local noteH = OL.UI:P(18)
-	row.noteLabel:SetPoint("BOTTOMLEFT", row.controls, "BOTTOMLEFT", 0, gap)
-	row.noteLabel:SetText("NB")
-	local labelW = OL.UI:Snap((row.noteLabel:GetStringWidth() or 0) + OL.UI:Pixel())
-	if not labelW or labelW < OL.UI:P(14) then
-		labelW = OL.UI:P(14)
-	end
-	row.save = OL.UI:FlatButton(row.controls, "Save", 40, 18)
-	row.save:SetPoint("BOTTOMRIGHT", row.controls, "BOTTOMRIGHT", 0, gap)
-	row.noteFrame = CreateFrame("Frame", nil, row.controls, "BackdropTemplate")
-	row.noteFrame:SetHeight(noteH)
-	row.noteFrame:SetPoint("BOTTOMLEFT", row.controls, "BOTTOMLEFT", OL.UI:Snap(labelW + gap), gap)
+	row.save = ui:FlatButton(row.controls, "Save", 46, CONTROL_H)
+	row.save:SetPoint("BOTTOMRIGHT", row.controls, "BOTTOMRIGHT", 0, top)
+	row.save:SetTip("Save note", "Or press Enter in the note.")
+	row.noteFrame = ui:EditBox(row.controls, "Add a note (optional)", 80)
+	row.noteFrame:SetHeight(ui:P(CONTROL_H))
+	row.noteFrame:SetPoint("BOTTOMLEFT", row.controls, "BOTTOMLEFT", 0, top)
 	row.noteFrame:SetPoint("BOTTOMRIGHT", row.save, "BOTTOMLEFT", -gap, 0)
-	row.noteFrame:SetBackdrop({ bgFile = OL.UI.WHITE })
-	row.noteFrame:SetBackdropColor(0.07, 0.07, 0.08, 1)
-	OL.UI:Hairline(row.noteFrame, 0.26, 0.26, 0.28, 1)
-	row.noteBox = CreateFrame("EditBox", nil, row.noteFrame)
-	local inset = OL.UI:Pixel()
-	row.noteBox:SetPoint("TOPLEFT", inset, -inset)
-	row.noteBox:SetPoint("BOTTOMRIGHT", -inset, inset)
-	row.noteBox:SetAutoFocus(false)
-	row.noteBox:SetFontObject(GameFontHighlightSmall)
-	OL.UI:Face(row.noteBox)
-	row.noteBox:SetMaxLetters(80)
-	row.noteBox:SetTextInsets(inset, inset, 0, 0)
+	row.noteBox = row.noteFrame.box
 
+	local function compareTip(owner)
+		local entry = row.entry
+		if entry then
+			OL.UI:CompareTip(owner, row.linkText, entry.ilvl, entry.equipLoc)
+		end
+	end
 	row.icon:EnableMouse(true)
-	row.icon:SetScript("OnEnter", function(self)
-		OL.UI:ItemTip(self, row.linkText)
-	end)
+	row.icon:SetScript("OnEnter", compareTip)
 	row.icon:SetScript("OnLeave", function()
 		OL.UI:HideTip()
 	end)
+	-- The name and details show the same tooltip as the icon.
+	row.linkHit = CreateFrame("Button", nil, row.item)
+	row.linkHit:SetPoint("TOPLEFT", row.link, "TOPLEFT", 0, 0)
+	row.linkHit:SetPoint("BOTTOMRIGHT", row.meta, "BOTTOMRIGHT", 0, 0)
+	row.linkHit:SetScript("OnEnter", compareTip)
+	row.linkHit:SetScript("OnLeave", function()
+		OL.UI:HideTip()
+	end)
+	-- Shift-click puts the item link in chat, like anywhere else in WoW.
+	local function linkClick()
+		if IsModifiedClick and IsModifiedClick("CHATLINK") and row.linkText then
+			ChatEdit_InsertLink(row.linkText)
+		end
+	end
+	row.icon:SetScript("OnClick", linkClick)
+	row.linkHit:SetScript("OnClick", linkClick)
 	for _, button in ipairs(row.buttons) do
 		button:SetScript("OnClick", function()
 			local atTop = self:AtTop(row)
@@ -372,6 +443,7 @@ function Frame:CreateRow(parent)
 		OL.Session:ClearResponse(row.index)
 	end)
 	row.save:SetScript("OnClick", function()
+		row.noteBox:ClearFocus()
 		OL.Session:SetResponse(row.index, row.entry.myResponse, row.noteBox:GetText())
 	end)
 	row.noteBox:SetScript("OnEnterPressed", function(edit)
@@ -381,12 +453,29 @@ function Frame:CreateRow(parent)
 		end
 		OL.Session:SetResponse(row.index, row.entry.myResponse, edit:GetText())
 	end)
+	-- Escape drops an unsaved edit.
+	row.noteBox:SetScript("OnEscapePressed", function(edit)
+		edit:SetText(row.entry and row.entry.myNote or "")
+		edit:ClearFocus()
+	end)
+	row.noteBox:HookScript("OnTextChanged", function()
+		syncSave(row)
+	end)
 	return row
 end
 
-function Frame:FillRow(row, index, item)
+function Frame:FillRow(row, index, item, position)
+	local ui = OL.UI
 	row.linkText = item.link
 	row.icon:SetIcon(item.texture)
+	row.icon:SetQuality(item.link)
+	local red, green, blue = ui:QualityColor(item.link)
+	if red then
+		row.stripe:SetVertexColor(red, green, blue, 1)
+	else
+		row.stripe:SetVertexColor(ui:Color("border"))
+	end
+	row:SetBackdropColor(unpack(ui:Zebra(position or 1)))
 	row.compact = self.compact
 	row.link:SetShown(not self.compact)
 	row.meta:SetShown(not self.compact)
@@ -401,25 +490,34 @@ function Frame:FillRow(row, index, item)
 	for _, button in ipairs(row.buttons) do
 		button:SetShown(not locked and not awarded and not closed)
 		button:SetEnabled(not awarded and not closed)
-		button:SetBaseColor(0.16, 0.16, 0.18, 1)
 	end
 	row.choice:SetShown(locked or awarded or closed)
 	if item.closed == "disenchant" then
-		row.choice:SetText("Disenchanted")
+		row.choice:Set("Disenchanted", ui:Color("disenchant"))
 	elseif item.closed == "skip" then
-		row.choice:SetText("Skipped")
+		row.choice:Set("Skipped", ui:Color("faint"))
 	elseif awarded then
-		row.choice:SetText("Awarded " .. OL:ShortName(item.awardedTo or ""))
+		local winner = OL:ShortName(item.awardedTo or "")
+		if winner ~= "" and winner == OL:Me() then
+			row.choice:Set("You won this", ui:Color("good"))
+		else
+			row.choice:Set("Awarded to " .. winner, ui:Color("good"))
+		end
 	else
-		row.choice:SetText(OL:ResponseText(item.myResponse))
+		row.choice:Set(OL:ResponseText(item.myResponse), ui:ResponseColor(item.myResponse))
 	end
 	row.back:SetShown(locked)
-	row.noteBox:SetEnabled(not awarded and not closed)
+	-- A settled item steps back so open ones stand out.
+	row:SetAlpha(row.finished and 0.6 or 1)
+	row.noteFrame:SetEnabled(not awarded and not closed)
 	row.save:SetShown(not awarded and not closed)
 	if not row.noteBox:HasFocus() then
 		row.noteBox:SetText(item.myNote or "")
 	end
-	local height = OL.UI:P(ROW_HEIGHT)
+	row.noteFrame:SyncHint()
+	syncSave(row)
+	local height = ui:P(ROW_HEIGHT)
 	row:SetHeight(height)
 	return height
 end
+
